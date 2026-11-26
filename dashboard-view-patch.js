@@ -1,5 +1,6 @@
 (()=>{
 'use strict';
+const localStorage=window.DCDW?.storage||globalThis.localStorage;
 const $=id=>document.getElementById(id);
 const L=window.DCMLogic;
 const CFG=window.DCM_CONFIG||{};

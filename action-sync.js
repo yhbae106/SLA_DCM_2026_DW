@@ -1,5 +1,6 @@
 (()=>{
 'use strict';
+const localStorage=window.DCDW?.storage||globalThis.localStorage;
 const CFG=window.DCM_ACTION_SYNC||{}, REASONS=window.DCM_ACTION_REASONS||{};
 const ACTION_KEY='dcm-dashboard-v10-actions';
 const DATA_KEY='dcm-dashboard-v8-data';
@@ -14,7 +15,8 @@ const REASON_SCHEMA_KEY='dcm-action-reason-schema-v2';
 const REQUIRED_API_VERSION='20261008-seven-reasons-fast-v3';
 const PENDING_KEY='dcm-action-master-pending-v1';
 const ACTIVE_ACTION_FIELDS=['reasonCode','plan','status'];
-const originalSetItem=Storage.prototype.setItem;
+const storageTarget=window.DCDW?localStorage:Storage.prototype;
+const originalSetItem=storageTarget.setItem;
 let suppressSync=false,pollTimer=null,snapshotTimer=null,lastMeta=null,lastPullAt=0,lastEditAt=0,syncBroken=false,serverReady=false,flushingPending=false,signedIn=false,loginBusy=false,lastRevision=null,revisionSupported=false;
 let authGeneration=0,actionEpoch=0,pullTask=null;
 const activeRequests=new Set();
@@ -34,17 +36,17 @@ const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>'\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','\"':'&quot;'}[c]));
 function endpoint(){return String(CFG.endpoint||'').trim();}
 function token(){return sessionStorage.getItem(SESSION_TOKEN_KEY)||'';}
-function masterPassword(){return editor()==='배영훈'&&window.DCMMasterSync?.isMaster?.()?sessionStorage.getItem('dcm-dashboard-master-password')||'':'';}
+function masterPassword(){return window.DCMMasterSync?.isMaster?.()?sessionStorage.getItem('dcm-dashboard-master-password')||'':'';}
 function hasReadAuth(){return !!token()||!!masterPassword();}
 function editor(){return localStorage.getItem(EDITOR_KEY)||CFG.editors?.[0]||'';}
 const EDITOR_PIN_SESSION='dcm-sync-editor-pin-session';
-const SYNC_EDITOR_NAMES=['배영훈','정직한','임인숙'];
 function editorPin(){return sessionStorage.getItem(EDITOR_PIN_SESSION)||'';}
 function canEditFor(manager){
  const user=editor(),owner=String(manager||'').trim();
- return hasReadAuth()&&SYNC_EDITOR_NAMES.includes(owner)&&
-   ((user==='배영훈'&&!!window.DCMMasterSync?.isMaster?.())||
-    (!!editorPin()&&(user==='배영훈'||user===owner)));
+ if(!hasReadAuth()||!user)return false;
+ if(window.DCMMasterSync?.isMaster?.())return true;
+ // The server checks each submitted account against the authenticated editor and PIN.
+ return !!editorPin()&&(!owner||user===owner||user===CFG.editors?.[0]);
 }
 function updateEditAccess(){window.dispatchEvent(new CustomEvent('dcm-sync-access-changed',{detail:{editor:editor(),hasPin:!!editorPin()}}));}
 function hash(v){try{return JSON.stringify(v||[]);}catch(e){return ''}}
@@ -64,7 +66,7 @@ function migrateLegacyLocalReasons(){
  if(changed){suppressSync=true;originalSetItem.call(localStorage,ACTION_KEY,JSON.stringify(actions));suppressSync=false;}
  localStorage.setItem(REASON_SCHEMA_KEY,'1');
 }
-function getData(){let rows=[];try{const x=JSON.parse(localStorage.getItem(DATA_KEY));if(Array.isArray(x)&&x.length)rows=x;}catch(e){}if(!rows.length){try{rows=JSON.parse(JSON.stringify(window.DCM_BASE_DATA||[]));}catch(e){rows=[];}}rows.forEach(r=>{if(r.outlet==='백제약품 대전')r.manager='정직한';});return rows;}
+function getData(){let rows=[];try{const x=JSON.parse(localStorage.getItem(DATA_KEY));if(Array.isArray(x)&&x.length)rows=x;}catch(e){}if(!rows.length){try{rows=JSON.parse(JSON.stringify(window.DCM_BASE_DATA||[]));}catch(e){rows=[];}}return rows;}
 function rowKey(r){return `${r.outlet}|||${r.businessNo}`;}
 function months(data){return [...new Set(data.map(r=>r.month).filter(Boolean))].sort();}
 function currentMonth(data){return $('month')?.value||months(data).slice(-1)[0]||null;}
@@ -133,7 +135,7 @@ function installUI(){
  const wrap=document.createElement('div');wrap.id='ctSyncBar';wrap.className='ct-sync-bar';
  const opts=(CFG.editors||[]).map(x=>'<option value="'+esc(x)+'" '+(x===editor()?'selected':'')+'>'+esc(x)+'</option>').join('');
  wrap.innerHTML='<span class="ct-sync-title"><span class="ct-sync-dot"></span><strong>공용 Sync</strong></span>'+
- '<select id="ctSyncEditor" title="수정자" aria-label="수정자 선택">'+opts+'</select>'+
+ (opts?'<select id="ctSyncEditor" title="수정자" aria-label="수정자 선택">'+opts+'</select>':'<input id="ctSyncEditor" aria-label="수정자 이름" placeholder="수정자 이름" autocomplete="off">')+
  '<input id="ctSyncKey" type="password" autocomplete="off" spellcheck="false" placeholder="공유키 입력" aria-label="공용 공유키">'+
  '<button type="button" class="ct-btn ct-sync-primary" id="ctSyncConnect">로그인</button>'+
  '<button type="button" class="ct-btn" id="ctSyncRefresh" hidden>새로고침</button>'+
@@ -142,7 +144,7 @@ function installUI(){
  '<span id="ctSyncPinRow" class="ct-sync-pin-row" hidden><input id="ctSyncEditorPin" type="password" autocomplete="off" spellcheck="false" placeholder="개인 수정 PIN" aria-label="개인 수정 PIN"><button type="button" class="ct-btn" id="ctSyncPinApply">PIN 적용</button></span>'+
  '<span id="ctSyncStatus" class="ct-sync-status idle" role="status" aria-live="polite">로그인 필요</span>'+
  '<small id="ctSyncMeta" class="ct-sync-meta">공유키로 로그인 후 필요한 경우 수정 PIN을 입력합니다.</small>';
- head.appendChild(wrap);
+ head.appendChild(wrap);if(!opts&&$('ctSyncEditor'))$('ctSyncEditor').value=editor();
  $('ctSyncEditor')?.addEventListener('change',e=>{
   localStorage.setItem(EDITOR_KEY,e.target.value);
   logoutSync('수정자가 변경되었습니다. 다시 로그인해 주세요.');
@@ -163,7 +165,7 @@ function installUI(){
  });
  $('ctSyncSavePending')?.addEventListener('click',async()=>{
   if(!signedIn)return;
-  if(!editorPin()&&!(editor()==='배영훈'&&!!window.DCMMasterSync?.isMaster?.())){
+  if(!editorPin()&&!(!!window.DCMMasterSync?.isMaster?.())){
    setStatus('미전송 내용 저장에는 개인 수정 PIN이 필요합니다.','error');
    if($('ctSyncPinRow'))$('ctSyncPinRow').hidden=false;return;
   }
@@ -233,7 +235,16 @@ async function post(payload){
   const res=await fetch(endpoint(),{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...payload,token:token(),editor:editor(),masterPassword:masterPassword()}),signal:controller.signal});
   check();if(!res.ok){const error=new Error(res.status===404?'HTTP 404 · Google Apps Script 배포 URL이 유효하지 않습니다':'HTTP '+res.status);error.status=res.status;throw error;}
   let json;try{json=await res.json();}catch(_){throw new Error('공용 저장소 응답을 읽지 못했습니다. 다시 조회해 주세요.');}
-  check();if(json?.ok!==true)throw new Error(json?.error||'Sync 실패');return json;
+  check();if(json?.ok!==true)throw new Error(json?.error||'Sync 실패');
+  if(window.DCDW&&!window.DCDW.private){
+   delete json.updatedBy;
+   for(const item of [...(Array.isArray(json.actions)?json.actions:[]),...(Array.isArray(json.events)?json.events:[])]){
+    for(const record of [item,item?.masterAction,item?.partnerAction])if(record&&typeof record==='object'){
+     for(const field of ['manager','modifiedBy','owner','actor','updatedBy'])delete record[field];
+    }
+   }
+  }
+  return json;
  }catch(e){check();if(e.name==='AbortError')throw new Error('공용 저장소 응답 시간 초과 · '+timeout/1000+'초 · 연결을 확인해 주세요');throw e;}
  finally{clearTimeout(timer);activeRequests.delete(controller);}
 }
@@ -283,7 +294,7 @@ async function flushPendingEdits(){
   while((items=pendingEdits()).length){
    if(ticket!==authGeneration)throw retiredRequest();
    setStatus('저장 대기 '+items.length+'건 전송 중…','working');
-   const enriched=enrichActions(items),expected=editor(),isMaster=expected==='배영훈'&&!!window.DCMMasterSync?.isMaster?.();
+   const enriched=enrichActions(items),expected=editor(),isMaster=!!window.DCMMasterSync?.isMaster?.();
    if(!isMaster&&!editorPin())throw new Error('개인별 수정 PIN을 입력한 후 공용 Sync에 연결해 주세요.');
    for(const a of enriched){if(!canEditFor(a.manager))throw new Error('편집 권한 없음: '+expected+' 담당 거래처만 수정할 수 있습니다 ('+a.key+').');}
    actionEpoch++;
@@ -313,6 +324,7 @@ async function pushChanged(actions){
 
 function riskSignature(snapshot){return hash((snapshot||[]).map(a=>[a.key,a.priority,a.businessName,a.outlet,a.manager,a.aging]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))));}
 async function pushRiskSnapshot(force=false){
+ if(window.DCDW&&!window.DCDW.private)return false;
  if(!endpoint()||!hasReadAuth()||syncBroken||!serverReady)return;
  const snapshot=allRiskRows();if(!snapshot.length)return;
  const ticket=authGeneration,sig=riskSignature(snapshot);if(!force&&sessionStorage.getItem(RISK_HASH_KEY)===sig)return;
@@ -369,7 +381,7 @@ function pullRemote(force=false){
  })();
  pullTask=task;task.finally(()=>{if(ticket===authGeneration&&pullTask===task)pullTask=null;});return task;
 }
-Storage.prototype.setItem=function(k,v){
+storageTarget.setItem=function(k,v){
  if(this!==localStorage||k!==ACTION_KEY||suppressSync){originalSetItem.call(this,k,v);return;}
  const before=getLocalActions();originalSetItem.call(this,k,v);
  try{
@@ -415,7 +427,7 @@ function start(){
  else setStatus('로그인 필요','idle','담당자 선택 후 공유키를 입력하고 로그인 버튼을 눌러주세요.');
  if(pollTimer)clearInterval(pollTimer);const poll=Math.max(30000,Number(CFG.pollMs)||30000);pollTimer=setInterval(()=>checkRevision(),poll);
  window.addEventListener('dcm-master-authenticated',()=>{if(masterPassword()){retireSession();signedIn=true;serverReady=true;renderLoginUI();updateEditAccess();void pullRemote(true);}});
- window.addEventListener('dcm-master-logged-out',()=>{if(editor()==='배영훈')logoutSync('마스터 모드가 종료되었습니다.');});
+ window.addEventListener('dcm-master-logged-out',()=>{logoutSync('마스터 모드가 종료되었습니다.');});
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Date.now()-lastPullAt>poll)void checkRevision();});
  window.addEventListener('online',()=>{revisionRetryAt=0;void checkRevision();});
 }

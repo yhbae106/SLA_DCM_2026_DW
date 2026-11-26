@@ -1,5 +1,6 @@
 (()=>{
 'use strict';
+const localStorage=window.DCDW?.storage||globalThis.localStorage;
 const DATA_KEY='dcm-dashboard-v8-data',ACTION_KEY='dcm-dashboard-v10-actions';
 const PAGE_SIZE=50;
 const $=id=>document.getElementById(id);
@@ -224,7 +225,7 @@ function actionCsv(ctx,rows){
  const field=v=>{let s=String(v??'');if(/^[\s\u0000-\u001f\u007f]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
  const partner=(r,f)=>(r.partnerAction?.editedFields||[]).includes(f)?r.partnerAction[f]||'':'';
  const values=[['기준월','업체/권역','담당자','사업자번호','실사업자명',...(window.DCMLogic?.E||[]),'미연동 기간','마스터 원인','마스터 조치계획','마스터 상태','업체 원인','업체 조치계획','업체 상태'],...rows.map(r=>{const m=r.monthlyHistorical?r.masterAction||{}:r;return [ctx.month,r.outlet,r.manager,"'"+String(r.businessNo||''),r.businessName,...(window.DCMLogic?.E||[]).map(e=>r.statuses?.[e]||''),r.xCount?String(r.aging||'').replace(/M$/,'개월'):'',m.reasonCode,m.plan,m.status?statusLabel(m.status):'',partner(r,'reasonCode'),partner(r,'plan'),partner(r,'status')?statusLabel(partner(r,'status')):''];})];
- return '\uFEFF'+values.map(row=>row.map(field).join(',')).join('\r\n');
+ return '\uFEFF'+(window.DCDW?.exportColumns(values)||values).map(row=>row.map(field).join(',')).join('\r\n');
 }
 function exportActionRows(){
  const ctx=buildBoardContext(),rows=filterUnifiedRows(ctx,actionView,'all',actionPriority,actionSearch);
@@ -338,5 +339,5 @@ window.DCMUnifiedAction={
    monthlyHistorical:!!r.monthlyHistorical};
  })
 };
-window.addEventListener('load',()=>{installLayout();installChangeFilterFix();installAllXBoard();renderReasonPareto();setTimeout(syncHeroSupportKpis,120);const old=document.getElementById('resetBtn');if(!old)return;const b=old.cloneNode(true);old.replaceWith(b);b.onclick=()=>{if(!window.DCMMasterSync?.isMaster())return;if(!confirm('브라우저에 추가한 월별 데이터와 Action 이력을 지우고 최초 6월/7월 데이터로 복원할까요?'))return;localStorage.setItem(DATA_KEY,JSON.stringify(window.DCM_BASE_DATA||[]));localStorage.setItem(ACTION_KEY,'[]');window.DCMDashboardData?.mark(window.DCM_BASE_DATA||[],'reset');window.DCMMasterSync.logout();location.reload();};});
+window.addEventListener('load',()=>{installLayout();installChangeFilterFix();installAllXBoard();renderReasonPareto();setTimeout(syncHeroSupportKpis,120);const old=document.getElementById('resetBtn');if(!old)return;const b=old.cloneNode(true);old.replaceWith(b);b.onclick=()=>{if(!window.DCMMasterSync?.isMaster())return;if(!confirm('브라우저에 추가한 월별 데이터와 Action 이력을 지우고 현재 배포 자료로 복원할까요?'))return;localStorage.setItem(DATA_KEY,JSON.stringify(window.DCM_BASE_DATA||[]));localStorage.setItem(ACTION_KEY,'[]');window.DCMDashboardData?.mark(window.DCM_BASE_DATA||[],'reset');window.DCMMasterSync.logout();location.reload();};});
 })();

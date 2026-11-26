@@ -1,0 +1,4 @@
+html[data-dw-role="public"] .field:has(> #manager){display:none}
+html[data-dw-role="public"] table:has(#ctActionBody) tr>:nth-child(3),
+html[data-dw-role="public"] table:has(#outletBody) tr>:nth-child(2),
+html[data-dw-role="public"] table:has(#needBody) tr>:nth-child(2){display:none}

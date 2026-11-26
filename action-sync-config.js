@@ -2,7 +2,7 @@ window.DCM_ACTION_SYNC={
   endpoint:'https://script.google.com/macros/s/AKfycbygUlCo1x2izUO59cdbbBL3pbGLZgMaGrZz2lrqDfB8m4VtUHC-VqnEJMOeiQOUPXWCuQ/exec',
   spreadsheetId:'1LbEuintnEZbnwJXZcrbTWZNECWMg4ry7_UwRsQ9end0',
   sheetName:'Action Board',
-  editors:['배영훈','정직한','임인숙'],
+  editors:window.DCM_CONFIG?.managers||[],
   pollMs:30000
 };
 
@@ -18,6 +18,7 @@ window.DCM_ACTION_REASONS={
 
 (()=>{
   'use strict';
+const localStorage=window.DCDW?.storage||globalThis.localStorage;
   function syncControlTowerRateDetail(){
     const source=document.getElementById('kpiRateSub');
     const target=document.getElementById('ctRate')?.closest('.ct-kpi')?.querySelector('.s');
@@ -28,7 +29,7 @@ window.DCM_ACTION_REASONS={
   }
   function loadMasterSync(){
     if(document.querySelector('script[data-master-sync]'))return;
-    const s=document.createElement('script');s.src='master-data-sync.js?v=20261021reliability1';s.dataset.masterSync='1';document.head.appendChild(s);
+    const s=document.createElement('script');s.src='master-data-sync.js?v=20261127';s.dataset.masterSync='1';document.head.appendChild(s);
   }
   function loadData(){
     try{const x=JSON.parse(localStorage.getItem('dcm-dashboard-v8-data'));if(Array.isArray(x)&&x.length)return x;}catch(e){}
@@ -43,7 +44,7 @@ window.DCM_ACTION_REASONS={
     const cur=document.getElementById('month')?.value||[...new Set(data.map(r=>r.month).filter(Boolean))].sort().at(-1);
     if(!cur)return;
     const manager=document.getElementById('manager')?.value||'전체',outlet=document.getElementById('outlet')?.value||'전체';
-    const curr=data.filter(r=>r.month===cur&&(manager==='전체'||(r.outlet==='백제약품 대전'?'정직한':r.manager)===manager)&&(outlet==='전체'||r.outlet===outlet));
+    const curr=data.filter(r=>r.month===cur&&(manager==='전체'||r.manager===manager)&&(outlet==='전체'||r.outlet===outlet));
     const keys=new Set(curr.map(rowKey)),months=[...new Set(data.map(r=>r.month).filter(m=>m&&m<=cur))].sort(),hist=new Map();
     data.forEach(r=>{if(r.month>cur||!keys.has(rowKey(r)))return;const k=rowKey(r);if(!hist.has(k))hist.set(k,new Map());hist.get(k).set(r.month,r);});
     let persistAbs=0,persistState=0,all3Abs=0;

@@ -1,5 +1,6 @@
 (()=>{
 'use strict';
+const localStorage=window.DCDW?.storage||globalThis.localStorage;
 const $=id=>document.getElementById(id),E=['대웅제약','대웅바이오','한올바이오'];
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const isPartner=()=>!!window.DCMPartnerSRM;

@@ -1,5 +1,6 @@
 (()=>{
 'use strict';
+const localStorage=window.DCDW?.storage||globalThis.localStorage;
 const L=window.DCMLogic,CFG=window.DCM_CONFIG,DATA_KEY='dcm-dashboard-v8-data',ACTION_KEY='dcm-dashboard-v10-actions';
 if(!L||!CFG){console.error('[DCM Control Tower] DCMLogic/DCM_CONFIG not loaded');return;}
 const E=L.E,$=id=>document.getElementById(id),TARGET=.95;
