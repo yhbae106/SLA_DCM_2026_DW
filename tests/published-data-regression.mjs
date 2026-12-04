@@ -25,6 +25,9 @@ const remote={data:records,updatedAt:date},master=prepare(remote,stale,'shared')
 assert.equal(master.ctx.DCDW.private,true);assert.equal(master.ctx.DCM_CONFIG.managerByOutlet['Test outlet'],'Private test owner');
 assert.deepEqual(JSON.parse(master.ctx.DCDW.storage.getItem(dataKey)),records);
 assert.deepEqual(JSON.parse(prepare(remote,stale,'excel').ctx.DCDW.storage.getItem(dataKey)),stale);
+const legacy=prepare(remote,[{...stale[0],businessName:'Unposted edit'}]);
+const merged=JSON.parse(legacy.ctx.DCDW.storage.getItem(dataKey));
+assert.equal(merged[0].businessName,'Unposted edit');assert.equal(merged[1].month,'2026-10');assert.equal(legacy.ctx.DWBoot.markMerged,true);
 assert.ok(!buildSnapshot({updatedAt:date,rowCount:cells.length,rows:cells}).includes('Private test owner'));
 assert.throws(()=>buildSnapshot({updatedAt:date,rowCount:1,rows:[['2026-09','A','B','C','D','O',null,'X','extra']]}));
 console.log('PASS public data, private caches, authenticated assignments, CSV and pending edits');

@@ -12,7 +12,7 @@ function checkImport(t){if(t.id!==importGeneration||!window.DCMMasterSync?.isMas
 function commitData(next,source){C.validate(next);fixManagers(next);localStorage.setItem(STORAGE_KEY,JSON.stringify(next));data=next;C.mark(data,source);refreshSelectors(true);render();window.dispatchEvent(new CustomEvent('dcm-dashboard-data-committed',{detail:{source,rowCount:data.length,committedAt:new Date().toISOString()}}));}
 function renderSource(){const el=$('dataSourceStatus');if(el)el.textContent=C.describe(data);}
 window.addEventListener('dcm-dashboard-source-changed',renderSource);
-if(window.DWBoot?.markShared)C.mark(data,'shared',{updatedAt:window.DWBoot.remote.updatedAt});
+if(window.DWBoot?.markShared||window.DWBoot?.markMerged)C.mark(data,window.DWBoot.markMerged?'merged':'shared',{updatedAt:window.DWBoot.remote.updatedAt});
 
 function esc(v){return String(v??'').replace(/[&<>'\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','\"':'&quot;'}[c]));}
 function pct(v){return v==null?'—':(v*100).toFixed(1)+'%';}function pp(v){if(v==null||!Number.isFinite(v))return '—';return `${v>=0?'+':''}${(v*100).toFixed(1)}%p`;}

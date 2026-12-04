@@ -6,16 +6,17 @@
  const rows=privateMode?shared.data:publicRows;
  const raw=window.localStorage, memory=new Map();
  const dataKey='dcm-dashboard-v8-data', metaKey='dcm-dashboard-source-v1';
+ let fallbackRows=null;
  const isDraftKey=key=>key==='dcm-action-master-pending-v1'||key==='dcm-action-sync-editor';
  const storage={
   getItem(key){
-   if(privateMode)return raw.getItem(key);
+   if(privateMode)return key===dataKey&&fallbackRows!==null?fallbackRows:raw.getItem(key);
    if(key===dataKey||key===metaKey)return null;
    if(isDraftKey(key))return window.sessionStorage.getItem('dcm-staff-session:'+key);
    return memory.get(key)??null;
   },
   setItem(key,value){
-   if(privateMode)raw.setItem(key,String(value));
+   if(privateMode){raw.setItem(key,String(value));if(key===dataKey)fallbackRows=null;}
    else if(isDraftKey(key))window.sessionStorage.setItem('dcm-staff-session:'+key,String(value));
    else if(key!==dataKey&&key!==metaKey)memory.set(key,String(value));
   },
@@ -45,8 +46,15 @@
   try{
    const local=JSON.parse(raw.getItem(dataKey)||'null'),meta=JSON.parse(raw.getItem(metaKey)||'null');
    const newest=list=>list.reduce((m,r)=>r.month>m?r.month:m,'');
-   const draft=Array.isArray(local)&&local.length&&(['excel','backup','reset','merged'].includes(meta?.source)||newest(local)>newest(rows));
-   if(!draft){raw.setItem(dataKey,JSON.stringify(rows));window.DWBoot.markShared=true;}
-  }catch(_){/* During a storage failure the verified in-memory dataset remains available. */}
+   const valid=Array.isArray(local)&&local.length&&local.every(r=>r&&typeof r.month==='string'&&typeof r.outlet==='string'&&typeof r.businessNo==='string'&&r.statuses);
+   if(valid&&(['excel','backup','reset','merged'].includes(meta?.source)||newest(local)>newest(rows)))return;
+   if(valid&&!meta?.source){
+    // The old dashboard kept no provenance. Keep local month/outlet groups intact until the master confirms them.
+    const groups=new Set(local.map(r=>JSON.stringify([r.month,r.outlet])));
+    const additions=rows.filter(r=>!groups.has(JSON.stringify([r.month,r.outlet])));
+    if(additions.length)raw.setItem(dataKey,JSON.stringify(local.concat(additions)));
+    window.DWBoot.markMerged=true;
+   }else{raw.setItem(dataKey,JSON.stringify(rows));window.DWBoot.markShared=true;}
+  }catch(_){fallbackRows=JSON.stringify(rows);}
  }
 })();
