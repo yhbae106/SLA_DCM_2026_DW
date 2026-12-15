@@ -66,7 +66,7 @@ function migrateLegacyLocalReasons(){
  if(changed){suppressSync=true;originalSetItem.call(localStorage,ACTION_KEY,JSON.stringify(actions));suppressSync=false;}
  localStorage.setItem(REASON_SCHEMA_KEY,'1');
 }
-function getData(){let rows=[];try{const x=JSON.parse(localStorage.getItem(DATA_KEY));if(Array.isArray(x)&&x.length)rows=x;}catch(e){}if(!rows.length){try{rows=JSON.parse(JSON.stringify(window.DCM_BASE_DATA||[]));}catch(e){rows=[];}}return rows;}
+function getData(){let rows=[];try{const x=JSON.parse(localStorage.getItem(DATA_KEY));if(Array.isArray(x)&&x.length)rows=x;}catch(e){}if(!rows.length){try{rows=window.DCM_BASE_DATA||[];}catch(e){rows=[];}}return rows;}
 function rowKey(r){return `${r.outlet}|||${r.businessNo}`;}
 function months(data){return [...new Set(data.map(r=>r.month).filter(Boolean))].sort();}
 function currentMonth(data){return $('month')?.value||months(data).slice(-1)[0]||null;}

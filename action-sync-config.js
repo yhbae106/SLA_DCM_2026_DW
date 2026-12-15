@@ -19,18 +19,6 @@ window.DCM_ACTION_REASONS={
 (()=>{
   'use strict';
 const localStorage=window.DCDW?.storage||globalThis.localStorage;
-  function syncControlTowerRateDetail(){
-    const source=document.getElementById('kpiRateSub');
-    const target=document.getElementById('ctRate')?.closest('.ct-kpi')?.querySelector('.s');
-    if(!target)return;
-    const text=(source?.textContent||'').trim();
-    const match=text.match(/평가\s*([\d,]+)처\s*중\s*연동\s*O\s*([\d,]+)처/);
-    target.textContent=match?`O ${match[2]}건 / O+X ${match[1]}건`:'O -건 / O+X -건';
-  }
-  function loadMasterSync(){
-    if(document.querySelector('script[data-master-sync]'))return;
-    const s=document.createElement('script');s.src='master-data-sync.js?v=20261127';s.dataset.masterSync='1';document.head.appendChild(s);
-  }
   function loadData(){
     try{const x=JSON.parse(localStorage.getItem('dcm-dashboard-v8-data'));if(Array.isArray(x)&&x.length)return x;}catch(e){}
     return window.DCM_BASE_DATA||[];
@@ -61,18 +49,12 @@ const localStorage=window.DCDW?.storage||globalThis.localStorage;
     put('ctAll3Sub',(all3Abs*3).toLocaleString()+'건 그룹사 상태 X');
   }
   let persistTimer=0;
-  function refreshPersistSoon(){clearTimeout(persistTimer);persistTimer=setTimeout(renderPersistMatrix,65);}
-  function start(){
-    const source=document.getElementById('kpiRateSub');
-    syncControlTowerRateDetail();
-    if(source)new MutationObserver(syncControlTowerRateDetail).observe(source,{childList:true,subtree:true,characterData:true});
-    ['manager','outlet','month'].forEach(id=>document.getElementById(id)?.addEventListener('change',()=>{setTimeout(syncControlTowerRateDetail,80);refreshPersistSoon();}));
-    loadMasterSync();
-    refreshPersistSoon();window.addEventListener('load',refreshPersistSoon,{once:true});
-    window.addEventListener('storage',e=>{if(e.key==='dcm-dashboard-v8-data')refreshPersistSoon();});
-    window.addEventListener('dcm-dashboard-remote-applied',refreshPersistSoon);
-    window.addEventListener('dcm-dashboard-data-committed',refreshPersistSoon);
+  // Only use the standalone calculation if the primary KPI renderer did not run.
+  function fallback(){
+    if(window.DCM_CONTROL_TOWER_OK)return;
+    clearTimeout(persistTimer);persistTimer=setTimeout(renderPersistMatrix,65);
   }
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+  window.addEventListener('load',fallback,{once:true});
+  window.addEventListener('storage',e=>{if(e.key==='dcm-dashboard-v8-data')renderPersistMatrix();});
 })();
 

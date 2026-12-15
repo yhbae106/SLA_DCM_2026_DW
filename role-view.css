@@ -2,3 +2,93 @@ html[data-dw-role="public"] .field:has(> #manager){display:none}
 html[data-dw-role="public"] table:has(#ctActionBody) tr>:nth-child(3),
 html[data-dw-role="public"] table:has(#outletBody) tr>:nth-child(2),
 html[data-dw-role="public"] table:has(#needBody) tr>:nth-child(2){display:none}
+html[data-dw-role="public"] table:has(#changeBody) tr>:nth-child(3),
+html[data-dw-role="public"] :is(#backupBtn,#resetBtn,label[for=backupInput],.field:has(#fileInput),.upload-note,.privacy:not(#dataSourceStatus),#masterSaveBtn),
+html[data-dw-role="master"] :is(#showMaster,#masterPassword),
+#masterSyncBar .master-label{display:none}
+#ctPrint{display:inline-flex;gap:6px;align-items:center;color:var(--accent)}
+#ctFilters .field label{font-size:12px;color:var(--muted)}
+#ctFilters select{font-size:14px;font-weight:600;background:white;height:38px}
+#dataSourceStatus{background:transparent;border:0;font-size:12px;line-height:1.6;margin:0;color:var(--muted)}
+#ctFilters #masterSyncBar{background:transparent;border:0;padding:0}
+#masterSyncBar .master-state[data-state=idle],#masterSyncBar .master-state:not([data-state]){display:none}
+html[data-dw-role=public] #masterSyncBar .master-state[data-state]{flex-basis:100%;text-align:right}
+#ctFilters #masterLoginBtn,#showMaster{background:var(--accent);color:white;border:1px solid var(--accent)}
+#ctFilters #masterLoginBtn:hover,#showMaster:hover{background:var(--deep)}
+html[data-dw-role=public] #ctFilters{display:grid;grid-template-columns:minmax(295px,auto) 1fr auto auto;align-items:center;gap:8px;padding:14px 16px}
+html[data-dw-role=public] .filter-grid{display:flex;order:1;gap:12px}
+html[data-dw-role=public] .field{flex:1 1 auto}
+html[data-dw-role=public] #dataSourceStatus{order:2;padding:0 10px}
+html[data-dw-role=public] #masterSyncBar{order:3;margin:0;justify-content:end}
+#showMaster{order:4}
+html[data-dw-role=public] #showMaster[aria-expanded=false]~#masterSyncBar :is(#masterPassword,#masterLoginBtn){display:none}
+#showMaster[aria-expanded=true]{background:white;color:#3c506b;border-color:var(--stroke)}
+#showMaster[aria-expanded=true]~#masterSyncBar{grid-column:1/-1;order:5!important}
+#ctFilters #masterPassword{min-width:0}
+#ctGroup .entity-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+#ctGroup .entity-card{min-width:0;min-height:0;border:1px solid var(--stroke);border-radius:11px;padding:16px;grid-template-columns:minmax(110px,1fr) auto;gap:8px;box-shadow:none}
+#ctGroup .entity-name{font-size:14px}#ctGroup .mini{font-size:11px;color:var(--muted);white-space:normal}
+#ctGroup .entity-delta,#ctOutlet small,.wrap .change-label,.wrap .change-card small{font-size:12px}
+.entity-trend-col{min-width:33px}.entity-trend-col i{min-height:0}.entity-trend-col span,.entity-trend-col b{font-size:10px}
+#ctOutlet .table-scroll{overflow-x:auto}#ctOutlet table{width:100%;min-width:880px}
+#ctOutlet table :is(td,th){font-size:12px;padding:10px 6px}
+#ctOutlet td small{display:block;color:#54667e;font-size:11px}
+#ctOutlet :is(th,td):first-child{position:sticky;left:0;background:#f8fbff;z-index:2}
+#ctOutlet .ct-outlet-link{font-size:13px}
+#ctAction .ct-board :is(td,th),#ctAction .ct-action-filterbar label,#ctAction :is(.ct-master-entry,.ct-partner-entry,.ct-merchant small),.wrap .table-scroll td{font-size:12px}
+#ctAction .ct-board :is(.ct-master-entry b,.ct-partner-entry b){font-size:11px}
+#ctAction :is(input,select){font-size:13px}
+@media(min-width:1181px){#ctAction .ct-board thead th{white-space:normal}}
+@media(max-width:1220px){#ctGroup .entity-card{grid-template-columns:1fr}#ctGroup .entity-trend{justify-content:space-evenly}}
+@media(max-width:760px){
+html[data-dw-role=public] #ctFilters{grid-template-columns:1fr auto;padding:11px;gap:9px}
+html[data-dw-role=public] .filter-grid{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+html[data-dw-role=public] #dataSourceStatus{grid-column:1/-1;padding:0;font-size:11px}
+#masterSyncBar #masterModeBadge{margin-right:auto}
+#masterSyncBar #masterPassword{flex:1 1 110px}
+#masterSyncBar:has(.master-state[data-state]){grid-column:1/-1}
+#masterSyncBar .master-state[data-state]{text-align:left}
+.wrap .top{flex-wrap:wrap;gap:9px;align-items:center}
+#ctGroup .entity-grid{grid-template-columns:1fr;gap:9px}
+#ctGroup .entity-card{grid-template-columns:1fr auto;padding:12px}
+#ctGroup .entity-trend{gap:4px}
+#ctFilters .filter-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.field:has(#fileInput){grid-column:1/-1}.uploadbox input{min-width:0}
+#ctAction.ct-action-unified,#ctAging,#ctGroup,#ctOutlet{padding:13px}
+#ctAction.ct-action-unified{scroll-margin-top:60px}
+#ctOutlet :is(th,td):first-child{max-width:115px}
+.ct-action-more{justify-content:start}
+}
+@media(max-width:560px){.wrap .top{display:flex}.wrap .top .actions{margin:0}.wrap .top .title span{font-size:11px}.wrap .top .actions .btn{font-size:12px}#ctAction .ct-grid{grid-template-columns:1fr}}
+@media(max-width:480px){
+ #ctChanges .change-toolbar{gap:6px;flex-wrap:wrap}
+ #ctChanges .change-toolbar select{min-width:0;flex:1 1 128px;padding:7px 4px}
+ #ctChanges #changeCsv{padding:7px;font-size:11px}
+}
+/* Each outlet remains one row with a drilldown. Keep the column headers available to assistive technology. */
+@media screen and (max-width:890px){
+ #ctOutlet .table-scroll{border:0;max-height:65vh}
+ #ctOutlet :is(table,tbody){display:block;min-width:0;width:100%}
+ #ctOutlet thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ #ctOutlet tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 3px;border:1px solid var(--stroke);border-radius:10px;margin-bottom:9px;padding:10px 8px;background:white}
+ #ctOutlet tbody td{display:block;position:static;min-width:0;max-width:none;white-space:normal;padding:0;border:0;text-align:center;background:none;font-weight:600;font-size:13px}
+ #ctOutlet tbody td:first-child{max-width:none;grid-area:1/1/2/3;text-align:left;align-self:center}
+ #ctOutlet tbody td:nth-child(2){grid-area:1/3;align-self:center}
+ #ctOutlet td:is(:nth-child(6),:nth-child(7),:nth-child(8)){grid-row:2;background:#f2f6fc;padding:7px 0;border-radius:5px}
+ #ctOutlet td:is(:nth-child(3),:nth-child(4),:nth-child(5)){grid-row:3}
+ #ctOutlet td:is(:nth-child(9),:nth-child(10),:nth-child(11)){grid-row:4}
+ #ctOutlet td:nth-child(6){color:var(--accent)}
+ #ctOutlet td:before{display:block;font-size:11px;font-weight:500;color:var(--muted);margin-bottom:3px}
+ #ctOutlet td:nth-child(3):before{content:'대웅제약'}
+ #ctOutlet td:nth-child(4):before{content:'대웅바이오'}
+ #ctOutlet td:nth-child(5):before{content:'한올바이오'}
+ #ctOutlet td:nth-child(6):before{content:'전체 연동률'}
+ #ctOutlet td:nth-child(7):before{content:'전월 대비'}
+ #ctOutlet td:nth-child(8):before{content:'상태'}
+ #ctOutlet td:nth-child(9):before{content:'미연동 건수'}
+ #ctOutlet td:nth-child(10):before{content:'연동 필요처'}
+ #ctOutlet td:nth-child(11):before{content:'공급처'}
+ #ctOutlet td small{display:block;font-weight:400;font-size:10px}
+ #ctOutlet td br{display:none}
+ #ctOutlet td.empty{grid-column:1/-1}
+}

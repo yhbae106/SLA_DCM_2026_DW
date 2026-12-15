@@ -25,7 +25,7 @@ function mark(rows,source,meta={}){
 }
 function describe(rows){
  let m,stored=false;try{stored=!!localStorage.getItem('dcm-dashboard-v8-data');m=JSON.parse(localStorage.getItem(META_KEY));}catch(_){}
- const sig=signature(rows),matches=m?.signature===sig;
+ const sig=m?.signature?signature(rows):null,matches=!!sig&&m?.signature===sig;
  let label=matches?({shared:checkedHere===sig?'공용 반영 확인':'브라우저에 보관한 공용 자료',excel:'Excel 반영본 · 공용 저장 확인 전',backup:'백업 미리보기 · 공용 저장 확인 전',published:'공개 배포본',merged:'이 브라우저의 자료와 추가 공개 월',reset:'초기 자료 · 공용 저장 확인 전'}[m.source]||'브라우저 보관 자료'):
   stored?'브라우저 보관 자료 · 공용 최신 여부 미확인':window.DCM_PUBLISHED?'공개 배포본 · 마스터 저장 '+new Date(window.DCM_PUBLISHED.updatedAt).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'배포 기본 자료 · 공용 최신 여부 미확인';
  if(matches&&['shared','published','merged'].includes(m.source)){

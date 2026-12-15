@@ -19,14 +19,6 @@ function syncActionViewOptions(){
   else{seen.add(o.value);o.textContent=o.value==='all'?'전체':ACTION_VIEWS[o.value];}
  });
 }
-function ensureHeroKpis(){
-  const grid=document.querySelector('.ct-hero .ct-kpis');if(!grid)return;
-  const rate=$('ctRate')?.closest('.ct-kpi'),delta=$('ctDelta')?.closest('.ct-kpi'),x=$('ctX')?.closest('.ct-kpi'),x2o=$('ctX2O')?.closest('.ct-kpi'),o2x=$('ctO2X')?.closest('.ct-kpi'),persist=$('ctPersist')?.closest('.ct-kpi'),all3=$('ctAll3')?.closest('.ct-kpi');
-  if(!$('ctNeedAbs')){const card=document.createElement('div');card.className='ct-kpi ct-kpi-bad';card.innerHTML='<div class="l">연동이 필요한 도도매처수</div><div class="v" id="ctNeedAbs">-</div><div class="s" id="ctNeedAbsSub">실사업자번호 기준 연동 필요 절대처수</div>';grid.appendChild(card);}
-  if(!$('ctSupply')){const card=document.createElement('div');card.className='ct-kpi ct-kpi-info';card.innerHTML='<div class="l">도도매 공급처수</div><div class="v" id="ctSupply">-</div><div class="s" id="ctSupplySub">현재 공급 중인 도도매 절대처수</div>';grid.appendChild(card);}
-  [rate,delta,x,$('ctNeedAbs')?.closest('.ct-kpi'),persist,all3,x2o,o2x,$('ctSupply')?.closest('.ct-kpi')].forEach(el=>{if(el)grid.appendChild(el);});
-  rate?.classList.add('ct-kpi-good');delta?.classList.add('ct-kpi-delta');x?.classList.add('ct-kpi-bad');x2o?.classList.add('ct-kpi-good');o2x?.classList.add('ct-kpi-bad');persist?.classList.add('ct-kpi-warn');all3?.classList.add('ct-kpi-bad');
-}
 function syncHeroSupportKpis(){
   const copy=(src,dst)=>{const a=$(src),b=$(dst);if(a&&b)b.textContent=a.textContent||'-';};copy('kpiAbs','ctNeedAbs');copy('kpiSupply','ctSupply');
   const absSub=$('kpiAbsSub'),needSub=$('ctNeedAbsSub');if(absSub&&needSub&&absSub.textContent.trim())needSub.textContent=absSub.textContent.trim();
@@ -37,28 +29,9 @@ function trimDuplicateChangeCards(changes){if(!changes)return;const duplicateLab
 function changeData(){try{const x=JSON.parse(localStorage.getItem(DATA_KEY));if(Array.isArray(x)&&x.length)return x;}catch(e){}return window.DCM_BASE_DATA||[];}
 function changeMonths(data){return [...new Set(data.map(r=>r.month).filter(Boolean))].sort();}
 function changeScope(data,month){const L=window.DCMLogic;if(!L||!month)return [];return L.filterRecords(data,{month,manager:$('manager')?.value||'전체',outlet:$('outlet')?.value||'전체'});}
-function renderSelectedChangeType(){
-  const L=window.DCMLogic,select=$('changeType'),body=$('changeBody'),count=$('changeCount');if(!L||!select||!body||!count)return;
-  const data=changeData(),cur=$('month')?.value||'',ms=changeMonths(data),idx=ms.indexOf(cur),prev=idx>0?ms[idx-1]:null;
-  if(!prev){body.innerHTML='<tr><td colspan="8" class="empty">비교 자료 없음 · 이전 월 자료를 반영하면 변화를 확인할 수 있습니다.</td></tr>';count.textContent='비교 자료 없음';return;}
-  const ch=L.compare(changeScope(data,prev),changeScope(data,cur)),type=select.value;let rows=[];
-  if(type==='new')rows=(ch.newSupply||[]).map(r=>({kind:'신규 공급',...r,corp:(r.entities||[]).map(x=>`${x.outlet!==r.outlet?x.outlet+' / ':''}${x.entity} ${x.status}`).join(' · '),change:'미공급 → O/X',detail:`신규 공급 · ${(r.entities||[]).map(x=>`${x.entity} 연동 ${x.status}`).join(' / ')}`}));
-  else if(type==='stop')rows=(ch.stoppedSupply||[]).map(r=>({kind:'공급 중단',...r,corp:(r.entities||[]).map(x=>`${x.outlet!==r.outlet?x.outlet+' / ':''}${x.entity} (기존 ${x.status})`).join(' · '),change:'O/X → 미공급',detail:`공급 중단 · 기존 ${(r.entities||[]).map(x=>`${x.entity} 연동 ${x.status}`).join(' / ')}`}));
-  else if(type==='x2o')rows=(ch.xToO||[]).map(r=>({kind:'X→O 개선',...r,corp:r.entity,change:'X → O',detail:'연동 개선'}));
-  else if(type==='o2x')rows=(ch.oToX||[]).map(r=>({kind:'O→X 해제',...r,corp:r.entity,change:'O → X',detail:'연동 해제'}));
-  body.innerHTML=rows.map(r=>`<tr><td><strong>${esc(r.kind)}</strong></td><td>${esc(r.outlet)}</td><td>${esc(r.manager)}</td><td class="mono">${esc(r.businessNo)}</td><td>${esc(r.businessName)}</td><td>${esc(r.corp)}</td><td>${esc(r.change)}</td><td>${esc(r.detail)}</td></tr>`).join('')||'<tr><td colspan="8" class="empty">해당 변동이 없습니다.</td></tr>';
-  count.textContent=`${rows.length.toLocaleString()}${type==='new'||type==='stop'?'처':'건'}`;
-}
-function installChangeFilterFix(){
-  const select=$('changeType');if(!select||select.dataset.filterFix==='1')return;select.dataset.filterFix='1';
-  select.addEventListener('change',()=>setTimeout(renderSelectedChangeType,0));
-  ['manager','outlet','month'].forEach(id=>$(id)?.addEventListener('change',()=>setTimeout(renderSelectedChangeType,40)));
-  setTimeout(renderSelectedChangeType,80);
-}
 function installLayout(){
-  if(!document.querySelector('link[href^="control-tower-layout.css"]')){const link=document.createElement('link');link.rel='stylesheet';link.href='control-tower-layout.css?v=4';document.head.appendChild(link);}
   const main=document.querySelector('main.wrap'),filters=main?.querySelector('.filters'),hero=main?.querySelector('.ct-hero'),top=main?.querySelector('.top');if(!main||!filters||!hero)return;
-  ensureHeroKpis();filters.id='ctFilters';if(top&&top.nextElementSibling!==filters)top.insertAdjacentElement('afterend',filters);filters.insertAdjacentElement('afterend',hero);filters.classList.add('ct-compact-filters');
+  filters.id='ctFilters';if(top&&top.nextElementSibling!==filters)top.insertAdjacentElement('afterend',filters);filters.insertAdjacentElement('afterend',hero);filters.classList.add('ct-compact-filters');
   const oldDetail=$('ctDetail');if(oldDetail){const body=oldDetail.querySelector('.ct-detail-body');if(body){[...body.children].forEach(el=>main.insertBefore(el,oldDetail));}oldDetail.remove();}
   const group=main.querySelector('.entity');
   const outlet=[...main.querySelectorAll('.table-panel')].find(x=>x.querySelector('h2')?.textContent.includes('업체별 연동률 현황'));
@@ -67,7 +40,7 @@ function installLayout(){
   const legacyKpis=main.querySelector('.kpis');
   const ctPanels=[...main.querySelectorAll(':scope > .ct-panel')].filter(x=>x!==hero);
   const aging=ctPanels.find(x=>x.querySelector('h2')?.textContent.includes('DCM 미연동 세부 현황'));
-  const ai=ctPanels.find(x=>x.querySelector('h2')?.textContent.includes('AI 월간 분석'));
+  const ai=ctPanels.find(x=>x.querySelector('h2')?.textContent.includes('월간 요약'));
   const risk=null; // Risk TOP20 duplicates the unified Action Board; removed from markup.
   const action=ctPanels.find(x=>x.querySelector('h2')?.textContent.includes('통합 Action Board'));
   if(group){group.id='ctGroup';group.classList.add('ct-overview-section');}if(outlet){outlet.id='ctOutlet';outlet.classList.add('ct-overview-section');}
@@ -75,10 +48,15 @@ function installLayout(){
   let anchor=hero;[group,outlet,changes,aging,ai,action,need].forEach(el=>{if(!el)return;anchor.insertAdjacentElement('afterend',el);anchor=el;});
    const srm=$('srmWorkflow');if(srm&&action)action.insertAdjacentElement('afterend',srm);
    if(legacyKpis)main.appendChild(legacyKpis);
-  let nav=$('ctQuickNav');if(!nav){nav=document.createElement('nav');nav.id='ctQuickNav';nav.className='ct-quick-nav';nav.setAttribute('aria-label','대시보드 구역');filters.insertAdjacentElement('afterend',nav);}
-  nav.innerHTML='<button data-jump="ctFilters">조회 범위</button><button data-jump="ctGroup">그룹사별 현황</button><button data-jump="ctOutlet">업체별 현황</button><button data-jump="ctChanges">전월 대비 변화</button><button data-jump="ctAging">미연동 세부 현황</button><button data-jump="ctAction">통합 Action Board</button><button data-jump="srmWorkflow">조치 진행 현황</button><button data-jump="ctNeed">연동 필요 리스트</button>';
   const navButtons=[...document.querySelectorAll('#ctQuickNav [data-jump]')];
-  const activate=id=>navButtons.forEach(b=>b.setAttribute('aria-current',b.dataset.jump===id?'location':'false'));
+  const activate=id=>navButtons.forEach(b=>{
+   const current=b.dataset.jump===id;
+   b.setAttribute('aria-current',current?'location':'false');
+   if(current&&window.innerWidth<=1000){
+    const rail=$('ctQuickNav'),left=b.offsetLeft-rail.scrollLeft;
+    if(left<0||left+b.offsetWidth>rail.clientWidth)rail.scrollLeft=b.offsetLeft-12;
+   }
+  });
   navButtons.forEach(btn=>btn.onclick=()=>{const target=$(btn.dataset.jump);if(!target)return;activate(btn.dataset.jump);target.scrollIntoView({behavior:'smooth',block:'start'});target.tabIndex=-1;target.focus({preventScroll:true});});
   activate('ctFilters');
   if(window.IntersectionObserver){const observer=new IntersectionObserver(entries=>{const visible=entries.filter(e=>e.isIntersecting).sort((a,b)=>a.boundingClientRect.top-b.boundingClientRect.top);if(visible.length)activate(visible[0].target.id);},{rootMargin:'-60px 0px -65% 0px'});navButtons.forEach(b=>{const target=$(b.dataset.jump);if(target)observer.observe(target);});}
@@ -94,7 +72,7 @@ function saveBoardField(k,field,value){
   renderAllXActionBoard();return;
  }
  const actions=localActions();let a=actions.find(x=>x.key===k);if(!a){const [outlet,businessNo]=k.split('|||');a={key:k,outlet,businessNo,history:[]};actions.push(a);}a[field]=value;a.updatedAt=new Date().toISOString();a.history=Array.isArray(a.history)?a.history:[];a.history.unshift({at:a.updatedAt,field,value});a.history=a.history.slice(0,50);localStorage.setItem(ACTION_KEY,JSON.stringify(actions));
- window.dispatchEvent(new CustomEvent('dcm-srm-data-changed'));
+ invalidateBoard();window.dispatchEvent(new CustomEvent('dcm-srm-data-changed'));
  if(field==='reasonCode')renderReasonPareto();}
 function ensureActionControls(){
  const panel=$('ctAction'),tbody=$('ctActionBody');if(!panel||!tbody)return;
@@ -191,11 +169,23 @@ function buildBoardContext(){
  }
  const rows=[...byKey.values()].sort((a,b)=>b.score-a.score||b.xCount-a.xCount||
    String(a.businessName||'').localeCompare(String(b.businessName||''),'ko'));
- return {rows,improved,worsened,newSupply,stoppedSupply,prevMap,month:cur,hasPrevious:!!prev};
+ return {rows,improved,worsened,newSupply,stoppedSupply,prevMap,month:cur,hasPrevious:!!prev,risk};
+}
+// Only reuse an assembled board while its source, role and scope are unchanged.
+let snapshot=null;
+function invalidateBoard(){snapshot=null;}
+function boardForDisplay(){
+ const key=JSON.stringify(['month','manager','outlet'].map(id=>$(id)?.value));
+ if(!snapshot||snapshot.key!==key){
+  const ctx=buildBoardContext();
+  snapshot={key,ctx};
+  renderReasonPareto(ctx.risk);
+ }
+ return snapshot.ctx;
 }
 function filterUnifiedRows(ctx,view='x',entity='all',priority='all',search=''){
  const L=window.DCMLogic||{},E=L.E||[],scope=entity==='all'?E:[entity];
- const q=String(search||'').trim().toLocaleLowerCase('ko');
+ const q=String(search||'').trim().toLowerCase();
  return ctx.rows.filter(r=>{
   const key=r.key,current=r.statuses||{},before=ctx.prevMap.get(key)?.statuses||{};
   if(priority!=='all'&&r.priority!==priority)return false;
@@ -213,7 +203,7 @@ function filterUnifiedRows(ctx,view='x',entity='all',priority='all',search=''){
    default:ok=false;
   }
   if(!ok)return false;
-  return !q||[r.businessName,r.businessNo,r.outlet,r.manager].some(v=>String(v||'').toLocaleLowerCase('ko').includes(q))||(/^\d[\d\s-]*$/.test(q)&&String(r.businessNo||'').replace(/\D/g,'').includes(q.replace(/\D/g,'')));
+  return !q||[r.businessName,r.businessNo,r.outlet,r.manager].some(v=>String(v||'').toLowerCase().includes(q))||(/^\d[\d\s-]*$/.test(q)&&String(r.businessNo||'').replace(/\D/g,'').includes(q.replace(/\D/g,'')));
  });
 }
 function scopeText(){return [$('month')?.value||'기준월 없음',($('manager')?.value||'전체')==='전체'?'전체 담당자':$('manager').value,($('outlet')?.value||'전체')==='전체'?'전체 업체/권역':$('outlet').value].join(' · ');}
@@ -231,11 +221,16 @@ function exportActionRows(){
  const ctx=buildBoardContext(),rows=filterUnifiedRows(ctx,actionView,'all',actionPriority,actionSearch);
  const url=URL.createObjectURL(new Blob([actionCsv(ctx,rows)],{type:'text/csv;charset=utf-8;'})),link=document.createElement('a');link.href=url;link.download='DCM_Action_'+ctx.month+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+for(const name of ['dcm-action-sync-applied','dcm-dashboard-data-committed','dcm-sync-access-changed','dcm-action-reasons-updated','dcm-master-logged-out','dcm-srm-data-changed','dcm-master-authenticated','storage']){
+ window.addEventListener(name,invalidateBoard);
+}
 function renderAllXActionBoard(){
+ if(actionTimer!=null){clearTimeout(actionTimer);actionTimer=null;}
  const tbody=$('ctActionBody');if(!actionOpen||!tbody)return;
- const L=window.DCMLogic,E=L?.E||[],ctx=buildBoardContext();
+ const L=window.DCMLogic,E=L?.E||[],ctx=boardForDisplay();
  syncActionViewOptions(ctx.month);
  const rows=filterUnifiedRows(ctx,actionView,'all',actionPriority,actionSearch),visible=rows.slice(0,actionLimit);
+ if(actionLimit===PAGE_SIZE&&tbody.closest?.('.ct-board'))tbody.closest('.ct-board').scrollTop=0;
  const reasons=window.DCM_ACTION_REASONS||{};
  const historicalField=(a,field)=>{
     const value=a?.[field]||'';
@@ -261,7 +256,7 @@ function renderAllXActionBoard(){
  tbody.querySelectorAll('[data-allx-field]').forEach(el=>el.addEventListener('change',()=>{
   saveBoardField(el.dataset.key,el.dataset.allxField,el.value);
  }));
- const baseRisk=window.DCMActionSync?.allRisk?.()||[];renderReasonPareto(baseRisk);
+
  const assessed=rows.reduce((n,r)=>n+E.filter(e=>L.normStatus(r.statuses?.[e])).length,0);
  const xcount=rows.reduce((n,r)=>n+E.filter(e=>L.normStatus(r.statuses?.[e])==='X').length,0);
  if($('ctActionViewName'))$('ctActionViewName').textContent=scopedViewLabel(actionView,ctx.month);
@@ -308,20 +303,26 @@ function installAllXBoard(){
    if($('ctActionView'))$('ctActionView').value=actionBase;
    if($('ctActionDetail'))$('ctActionDetail').value=actionDetail;
    actionPriority='all';actionSearch=$('ctActionSearch')?.value||'';
-   activeKpi=null;actionLimit=PAGE_SIZE;scheduleActionRender(variable==='search'?75:0);
+   activeKpi=null;actionLimit=PAGE_SIZE;scheduleActionRender(variable==='search'?35:0);
   });
  }
  $('ctActionClear')?.addEventListener('click',()=>setActionView('supply',{scroll:false}));
  $('ctActionExport')?.addEventListener('click',exportActionRows);
  $('ctScopeReset')?.addEventListener('click',()=>{for(const id of ['manager','outlet']){const el=$(id);if(el){el.value='전체';el.dispatchEvent(new Event('change',{bubbles:true}));}}setActionView('supply',{scroll:false});});
  document.querySelectorAll('.ct-hero .ct-kpi[data-kpi]').forEach(card=>{
+  if(card.dataset.kpi==='delta'){
+   const jump=()=>$('ctChanges')?.scrollIntoView({behavior:'smooth',block:'start'});
+   card.setAttribute('role','button');card.tabIndex=0;card.setAttribute('aria-controls','ctChanges');
+   card.addEventListener('click',jump);card.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();jump();}});
+   return;
+  }
   const view=KPI_VIEWS[card.dataset.kpi];if(!view)return;
   card.setAttribute('role','button');card.tabIndex=0;card.setAttribute('aria-controls','ctAction');
   card.title='클릭하면 '+ACTION_VIEWS[view]+' 목록으로 이동합니다.';
   card.addEventListener('click',()=>setActionView(view,{kpi:card.dataset.kpi}));
   card.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setActionView(view,{kpi:card.dataset.kpi});}});
  });
- ['manager','outlet','month'].forEach(id=>$(id)?.addEventListener('change',()=>{actionLimit=PAGE_SIZE;scheduleActionRender(120);}));
+ ['manager','outlet','month'].forEach(id=>$(id)?.addEventListener('change',()=>{actionLimit=PAGE_SIZE;scheduleActionRender(0);}));
  window.addEventListener('dcm-action-sync-applied',()=>scheduleActionRender(80));
  window.addEventListener('dcm-dashboard-data-committed',()=>{actionLimit=PAGE_SIZE;scheduleActionRender(0);});
  window.addEventListener('dcm-sync-access-changed',()=>scheduleActionRender(40));
@@ -331,7 +332,7 @@ function installAllXBoard(){
 }
 window.DCMUnifiedAction={
  filter:filterUnifiedRows,build:buildBoardContext,select:setActionView,selectOutlet,label:scopedViewLabel,
- viewRows:()=>buildBoardContext().rows.map(r=>{
+ viewRows:()=>boardForDisplay().rows.map(r=>{
   const m=r.monthlyHistorical?r.masterAction||{}:r;
   const p=r.partnerAction||{};
   return {key:r.key,masterStatus:m.status||'',
@@ -339,5 +340,5 @@ window.DCMUnifiedAction={
    monthlyHistorical:!!r.monthlyHistorical};
  })
 };
-window.addEventListener('load',()=>{installLayout();installChangeFilterFix();installAllXBoard();renderReasonPareto();setTimeout(syncHeroSupportKpis,120);const old=document.getElementById('resetBtn');if(!old)return;const b=old.cloneNode(true);old.replaceWith(b);b.onclick=()=>{if(!window.DCMMasterSync?.isMaster())return;if(!confirm('브라우저에 추가한 월별 데이터와 Action 이력을 지우고 현재 배포 자료로 복원할까요?'))return;localStorage.setItem(DATA_KEY,JSON.stringify(window.DCM_BASE_DATA||[]));localStorage.setItem(ACTION_KEY,'[]');window.DCMDashboardData?.mark(window.DCM_BASE_DATA||[],'reset');window.DCMMasterSync.logout();location.reload();};});
+window.addEventListener('DOMContentLoaded',()=>{installLayout();installAllXBoard();const old=document.getElementById('resetBtn');if(!old)return;const b=old.cloneNode(true);old.replaceWith(b);b.onclick=()=>{if(!window.DCMMasterSync?.isMaster())return;if(!confirm('브라우저에 추가한 월별 데이터와 Action 이력을 지우고 현재 배포 자료로 복원할까요?'))return;localStorage.setItem(DATA_KEY,JSON.stringify(window.DCM_BASE_DATA||[]));localStorage.setItem(ACTION_KEY,'[]');window.DCMDashboardData?.mark(window.DCM_BASE_DATA||[],'reset');window.DCMMasterSync.logout();location.reload();};});
 })();

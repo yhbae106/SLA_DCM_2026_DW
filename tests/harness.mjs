@@ -35,6 +35,7 @@ ok('legacy embedded Partner copy removed');
 function walk(dir='.'){return fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>{const p=path.join(dir,e.name);if(e.name==='.git'||e.name==='node_modules')return[];return e.isDirectory()?walk(p):[p]})}
 for(const file of walk().filter(x=>x.endsWith('.js'))){new vm.Script(read(file),{filename:file});}
 ok('all JavaScript parses');
+await import('./trend-regression.mjs');
 await import('./monthly-history-regression.mjs');
 await import('./srm-metrics-regression.mjs');
 await import('./srm-ui-regression.mjs');

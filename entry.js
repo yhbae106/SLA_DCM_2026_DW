@@ -5,6 +5,7 @@
  async function session(){
   const password=sessionStorage.getItem(key);
   if(!password)return {};
+  status.textContent='마스터 자료를 확인하고 있습니다.';
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
   try{
    const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({type:'dashboardMaster',password}),signal:controller.signal,cache:'no-store'});
@@ -21,7 +22,8 @@
   finally{clearTimeout(timer);}
  }
  try{
-  const [shell,role]=await Promise.all([fetch('dashboard-shell.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw Error('화면을 불러올 수 없습니다.');return r.json();}),session()]);
+  const embedded=document.getElementById('shell');
+  const [shell,role]=await Promise.all([embedded?JSON.parse(embedded.textContent):fetch('dashboard-shell.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw Error('화면을 불러올 수 없습니다.');return r.json();}),session()]);
   if(typeof shell!=='string'||!shell.startsWith('<!doctype html>'))throw Error('대시보드 화면을 확인할 수 없습니다.');
   const stamp=new URL(location.href).searchParams.get('snapshot');
   const html=shell.replace('<html lang="ko">','<html lang="ko" data-dw-role="'+(role.remote?'master':'public')+'">')
