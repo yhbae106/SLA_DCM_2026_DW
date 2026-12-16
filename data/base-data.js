@@ -7,7 +7,7 @@
  const raw=window.localStorage, memory=new Map();
  const dataKey='dcm-dashboard-v8-data', metaKey='dcm-dashboard-source-v1';
  let fallbackRows=null;
- const isDraftKey=key=>key==='dcm-action-master-pending-v1'||key==='dcm-action-sync-editor';
+ const isDraftKey=key=>key==='dcm-action-master-pending-v1'||key==='dcm-action-sync-editor'||key.startsWith('dcm-srm-draft::staff:');
  const storage={
   getItem(key){
    if(privateMode)return key===dataKey&&fallbackRows!==null?fallbackRows:raw.getItem(key);

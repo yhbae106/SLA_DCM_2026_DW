@@ -25,7 +25,10 @@ function clearListContext(){
 }
 const labels={OPEN:'확인 요청',CHECKING:'원인 확인',ERP_WAIT:'ERP 협의',IN_PROGRESS:'조치 진행',
  DONE:'조치 완료',VERIFIED:'X→O 검증 완료',REOPENED:'재확인 필요'};
-const draftKey=()=> 'dcm-srm-draft::'+(isPartner()?window.DCMPartnerSRM?.name():'master')+'::'+selected+'::'+entity;
+const mayAppend=()=>isPartner()||!window.DCMActionSync?.canEditFor||window.DCMActionSync.canEditFor('',selected);
+const draftOwner=()=>window.DCDW&&!window.DCDW.private?
+ (canHistory()?'staff:'+window.DCMActionSync.editorName():'guest'):'master';
+const draftKey=()=> 'dcm-srm-draft::'+(isPartner()?window.DCMPartnerSRM?.name():draftOwner())+'::'+selected+'::'+entity;
 function show(message,error=false){
  const element=$('srmMsg');if(!element)return;
  element.textContent=message;element.classList.toggle('srm-error',error);
@@ -41,7 +44,7 @@ function currentRows(key){
 function syncHistoryUI(){
  const button=$('srmRefresh');if(!button)return;
  const authenticated=canHistory();
- const save=$('srmSave');if(save){save.disabled=!authenticated||loading;save.textContent=loading?'처리 중…':'추가 기록 저장';}
+ const save=$('srmSave');if(save){save.disabled=!authenticated||loading||!mayAppend();save.textContent=loading?'처리 중…':authenticated&&!mayAppend()?'담당 거래처만 저장 가능':'추가 기록 저장';}
  button.disabled=!authenticated||loading;
  button.textContent=loading?'조회 중…':authenticated?'추가 이력 새로고침':'로그인 후 추가 이력';
  button.title=authenticated?'별도로 기록된 협의·검증 내역을 불러옵니다.':
@@ -169,7 +172,7 @@ function open(key,entityName='대웅제약'){
   });
  }catch(_){}
  updateForm();
- $('srmEditor').hidden=false;history();
+ $('srmEditor').hidden=false;history();syncHistoryUI();
  $('srmWorkflow')?.scrollIntoView({behavior:'smooth',block:'start'});
  if(!ready&&canHistory())void refresh();
 }
@@ -185,6 +188,7 @@ async function submit(ev){
  if(!canHistory()){
   show('추가 협의 기록을 저장하려면 먼저 공용 Sync 또는 파트너에 로그인해 주세요.',true);return;
  }
+ if(!mayAppend()){show('담당 거래처에만 협의 기록을 저장할 수 있습니다.',true);return;}
  const value=draft(),kind=value.kind;
  if(!value.detail.trim()&&!value.nextAction.trim()){
   show('실제 협의·조치 내용 또는 다음 조치 중 하나를 입력해 주세요.',true);return;
@@ -230,6 +234,9 @@ function authChanged(event){
  if(!canHistory()){
   generation++;loading=false;ready=false;events=[];
   if($('srmEditor'))$('srmEditor').hidden=true;
+  if(!isPartner()&&window.DCDW&&!window.DCDW.private){
+   selected='';$('srmForm')?.reset();if($('srmHistory'))$('srmHistory').textContent='';
+  }
   render();
   show('');
  }else{

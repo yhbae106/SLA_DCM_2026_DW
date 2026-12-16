@@ -67,8 +67,8 @@ function renderReasonPareto(rows){const box=$('ctReasonBars');if(!box)return;con
 function saveBoardField(k,field,value){
  const rows=changeData(),latest=changeMonths(rows).slice(-1)[0],cur=$('month')?.value||latest;
  const record=rows.find(r=>r.month===cur&&r.outlet+'|||'+r.businessNo===k);
- if(cur!==latest||!record||!window.DCMActionSync?.canEditFor?.(record.manager)){
-  if($('ctSyncStatus'))$('ctSyncStatus').textContent='수정 권한 없음 · 담당자 선택·개인 PIN 또는 기준월을 확인하세요.';
+ if(cur!==latest||!record||!window.DCMActionSync?.canEditFor?.(record.manager,k)){
+  if($('ctSyncStatus'))$('ctSyncStatus').textContent='수정 권한 없음 · 로그인 상태와 담당 거래처, 기준월을 확인하세요.';
   renderAllXActionBoard();return;
  }
  const actions=localActions();let a=actions.find(x=>x.key===k);if(!a){const [outlet,businessNo]=k.split('|||');a={key:k,outlet,businessNo,history:[]};actions.push(a);}a[field]=value;a.updatedAt=new Date().toISOString();a.history=Array.isArray(a.history)?a.history:[];a.history.unshift({at:a.updatedAt,field,value});a.history=a.history.slice(0,50);localStorage.setItem(ACTION_KEY,JSON.stringify(actions));
@@ -139,7 +139,7 @@ function buildBoardContext(){
   const archived=window.DCM_MONTHLY_ACTION_HISTORY?.get(cur,k);
   if(archived){Object.assign(merged,archived.masterAction,{monthlyHistorical:true,historyType:archived.type||'X2O',masterAction:{...archived.masterAction},partnerAction:{...archived.partnerAction},canEdit:false});}
   if(!merged.monthlyHistorical)
-    merged.canEdit=cur===months[months.length-1]&&!!window.DCMActionSync?.canEditFor?.(merged.manager);
+    merged.canEdit=cur===months[months.length-1]&&!!window.DCMActionSync?.canEditFor?.(merged.manager,k);
   if(!priorRow||merged.score>=priorRow.score)byKey.set(k,merged);
  }
  for(const entry of window.DCM_MONTHLY_ACTION_HISTORY?.forMonth(cur)||[]){

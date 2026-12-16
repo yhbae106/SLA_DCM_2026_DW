@@ -6,11 +6,9 @@ const ACTION_KEY='dcm-dashboard-v10-actions';
 const DATA_KEY='dcm-dashboard-v8-data';
 const EDITOR_KEY='dcm-action-sync-editor';
 const LEGACY_TOKEN_KEY='dcm-action-sync-key';
-const SESSION_TOKEN_KEY='dcm-action-sync-session-token';
-const SESSION_EDITOR_KEY='dcm-action-sync-session-editor';
-const REMOTE_HASH_KEY='dcm-action-sync-last-remote';
-const REASON_HASH_KEY='dcm-action-sync-reason-hash';
+const OLD_SECRETS=['dcm-action-sync-session-token','dcm-action-sync-session-editor','dcm-sync-editor-pin-session','dcm-action-sync-last-remote'];
 const RISK_HASH_KEY='dcm-action-sync-risk-hash';
+const AUTH_BUILD='20261216-editor-session-v1';
 const REASON_SCHEMA_KEY='dcm-action-reason-schema-v2';
 const REQUIRED_API_VERSION='20261008-seven-reasons-fast-v3';
 const PENDING_KEY='dcm-action-master-pending-v1';
@@ -18,10 +16,14 @@ const ACTIVE_ACTION_FIELDS=['reasonCode','plan','status'];
 const storageTarget=window.DCDW?localStorage:Storage.prototype;
 const originalSetItem=storageTarget.setItem;
 let suppressSync=false,pollTimer=null,snapshotTimer=null,lastMeta=null,lastPullAt=0,lastEditAt=0,syncBroken=false,serverReady=false,flushingPending=false,signedIn=false,loginBusy=false,lastRevision=null,revisionSupported=false;
+// Keep the bearer only in this page. The password is used once and never persisted.
+let session=null,expiryTimer=null,editableKeys=new Set(),manualPending=false,lastDashboardRevision=null;
 let authGeneration=0,actionEpoch=0,pullTask=null;
 const activeRequests=new Set();
 let revisionBusy=false,revisionRetryAt=0,revisionFailures=0;
-function retireSession(){revisionBusy=false;revisionRetryAt=0;revisionFailures=0;authGeneration++;actionEpoch++;activeRequests.forEach(c=>c.abort());activeRequests.clear();clearTimeout(snapshotTimer);snapshotTimer=null;pullTask=null;flushingPending=false;loginBusy=false;}
+function retireSession(){
+ clearTimeout(expiryTimer);expiryTimer=null;editableKeys.clear();lastRevision=lastDashboardRevision=null;revisionSupported=false;
+ revisionBusy=false;revisionRetryAt=0;revisionFailures=0;authGeneration++;actionEpoch++;activeRequests.forEach(c=>c.abort());activeRequests.clear();clearTimeout(snapshotTimer);snapshotTimer=null;pullTask=null;flushingPending=false;loginBusy=false;}
 function retiredRequest(){const e=Error('종료된 세션의 요청입니다.');e.stale=true;return e;}
 function validateActions(rows){
  if(!Array.isArray(rows))throw Error('공용 조치 목록의 형식을 확인할 수 없습니다.');
@@ -35,24 +37,18 @@ function validateActions(rows){
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>'\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','\"':'&quot;'}[c]));
 function endpoint(){return String(CFG.endpoint||'').trim();}
-function token(){return sessionStorage.getItem(SESSION_TOKEN_KEY)||'';}
 function masterPassword(){return window.DCMMasterSync?.isMaster?.()?sessionStorage.getItem('dcm-dashboard-master-password')||'':'';}
-function hasReadAuth(){return !!token()||!!masterPassword();}
-function editor(){return localStorage.getItem(EDITOR_KEY)||CFG.editors?.[0]||'';}
-const EDITOR_PIN_SESSION='dcm-sync-editor-pin-session';
-function editorPin(){return sessionStorage.getItem(EDITOR_PIN_SESSION)||'';}
-function canEditFor(manager){
- const user=editor(),owner=String(manager||'').trim();
- if(!hasReadAuth()||!user)return false;
- if(window.DCMMasterSync?.isMaster?.())return true;
- // The server checks each submitted account against the authenticated editor and PIN.
- return !!editorPin()&&(!owner||user===owner||user===CFG.editors?.[0]);
+function hasReadAuth(){return !!masterPassword()||!!session;}
+function editor(){return masterPassword()?'마스터':session?.editor||localStorage.getItem(EDITOR_KEY)||'';}
+function canEditFor(_manager,key){
+ // Public rows have no manager name. A blank name never grants permission.
+ return signedIn&&serverReady&&(!!masterPassword()||!!session&&editableKeys.has(key));
 }
-function updateEditAccess(){window.dispatchEvent(new CustomEvent('dcm-sync-access-changed',{detail:{editor:editor(),hasPin:!!editorPin()}}));}
+function updateEditAccess(){window.dispatchEvent(new CustomEvent('dcm-sync-access-changed',{detail:{connected:signedIn}}));}
 function hash(v){try{return JSON.stringify(v||[]);}catch(e){return ''}}
 function getLocalActions(){try{const x=JSON.parse(localStorage.getItem(ACTION_KEY));return Array.isArray(x)?x:[];}catch(e){return []}}
 function migrateRetiredReason08(){
-  const actions=getLocalActions(),pending=pendingEdits();let changed=false,pendingChanged=false;
+  const actions=getLocalActions(),pending=allPending();let changed=false,pendingChanged=false;
   actions.forEach(a=>{if(a?.reasonCode==='08'){a.reasonCode='05';changed=true;}});
   pending.forEach(a=>{if(a?.reasonCode==='08'){a.reasonCode='05';pendingChanged=true;}});
   if(changed){suppressSync=true;originalSetItem.call(localStorage,ACTION_KEY,JSON.stringify(actions));suppressSync=false;}
@@ -77,99 +73,113 @@ function editableSig(a){return hash([a?.reasonCode||'',a?.plan||'',a?.status||'T
 function setStatus(text,state='idle',meta){const el=$('ctSyncStatus');if(!el)return;el.className=`ct-sync-status ${state}`;el.textContent=text;if(meta!==undefined){lastMeta=meta;const m=$('ctSyncMeta');if(m)m.textContent=meta||'';}}
 
 function renderLoginUI(){
- const key=$('ctSyncKey'),login=$('ctSyncConnect'),pin=$('ctSyncPinRow');
- if(key)key.hidden=signedIn;
- if(login){login.textContent=loginBusy?'로그인 확인 중…':signedIn?'로그아웃':'로그인';login.disabled=loginBusy;}
- if($('ctSyncRefresh'))$('ctSyncRefresh').hidden=!signedIn;
- if($('ctSyncEditAuth')){
-  $('ctSyncEditAuth').hidden=!signedIn;
-  $('ctSyncEditAuth').textContent=editorPin()?'수정 PIN 변경':'수정 PIN 입력';
+ const field=$('ctSyncPassword'),name=$('ctSyncEditor'),login=$('ctSyncConnect');
+ if(field){field.hidden=signedIn;field.disabled=loginBusy||signedIn;}
+ if(name){name.hidden=signedIn;name.disabled=loginBusy||signedIn;}
+ if($('ctSyncIdentity')){
+  $('ctSyncIdentity').hidden=!signedIn;
+  $('ctSyncIdentity').textContent=signedIn?editor():'';
  }
- if(!signedIn&&pin)pin.hidden=true;
- if(masterPassword()&&key)key.hidden=true;
- if($('ctSyncSavePending'))$('ctSyncSavePending').hidden=!signedIn||!pendingEdits().length;
- const dot=$('ctSyncBar')?.querySelector('.ct-sync-dot');
- if(dot)dot.classList.toggle('connected',signedIn);
+ if(login){login.textContent=loginBusy?'확인 중…':signedIn?(masterPassword()?'마스터 종료':'로그아웃'):'로그인';login.disabled=loginBusy;}
+ if($('ctSyncRefresh'))$('ctSyncRefresh').hidden=!signedIn;
+ if($('ctSyncSavePending')){
+  $('ctSyncSavePending').hidden=!signedIn||!pendingEdits().length;
+  $('ctSyncSavePending').disabled=!serverReady||flushingPending;
+ }
+ $('ctSyncBar')?.querySelector('.ct-sync-dot')?.classList.toggle('connected',signedIn);
 }
-function logoutSync(reason='로그아웃했습니다.'){
+function releaseSession(){
+ const id=session?.id;session=null;
+ if(!id||!endpoint())return;
+ // Never let a delayed logout response modify a new login.
+ void fetch(endpoint(),{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
+  body:JSON.stringify({type:'editorLogout',session:id}),keepalive:true,cache:'no-store',credentials:'omit'}).catch(()=>{});
+}
+function logoutSync(reason='로그아웃했습니다.',expired=false){
+ const hadSession=!!session;
+ // An expiry may occur before blur commits the focused plan. Stage it first.
+ const focus=document.activeElement;
+ if(hadSession&&focus?.matches?.('#ctActionBody input[data-allx-field="plan"]')&&focus.value!==focus.defaultValue)
+  focus.dispatchEvent(new Event('change',{bubbles:true}));
  retireSession();
- sessionStorage.removeItem(SESSION_TOKEN_KEY);sessionStorage.removeItem(SESSION_EDITOR_KEY);
- sessionStorage.removeItem(EDITOR_PIN_SESSION);
- if($('ctSyncKey'))$('ctSyncKey').value='';
- if($('ctSyncEditorPin'))$('ctSyncEditorPin').value='';
- signedIn=false;serverReady=false;syncBroken=false;
+ if(expired)session=null;else releaseSession();
+ if($('ctSyncPassword'))$('ctSyncPassword').value='';
+ signedIn=false;serverReady=false;syncBroken=false;manualPending=false;
+ if(hadSession&&window.DCDW&&!window.DCDW.private){
+  // Drop this page's in-memory shared data, keeping the separate draft queue.
+  localStorage.removeItem(ACTION_KEY);
+  window.dispatchEvent(new CustomEvent('dcm-action-sync-applied',{detail:{actions:[]}}));
+ }
  renderLoginUI();updateEditAccess();
- setStatus(reason,'idle','로그인하려면 올바른 공유키를 입력해 주세요.');
+ setStatus(reason,expired?'error':'idle','수정자 이름과 개인 비밀번호로 로그인하세요.');
 }
-async function quickLogin(){
- const ticket=authGeneration;
- const json=await post({type:'syncLogin'});
- if(ticket!==authGeneration)throw retiredRequest();
- if(json.version!==REQUIRED_API_VERSION)throw new Error('연동 서버 버전 불일치 · Apps Script 최신 버전을 배포해 주세요.');
- signedIn=true;serverReady=true;syncBroken=false;renderLoginUI();updateEditAccess();
- setStatus('인증 완료 · Action 데이터 로딩 중','working');
- void pullRemote(true);
+function checkVersion(json){
+ if(json.version!==REQUIRED_API_VERSION||json.build!==AUTH_BUILD)throw Error('서버 업데이트를 확인해 주세요. 개인 로그인은 새 버전에서 사용할 수 있습니다.');
 }
 async function signInFromButton(){
  if(loginBusy)return;
- if(signedIn){logoutSync();return;}
- const key=String($('ctSyncKey')?.value||'').trim();
- if(!key){setStatus('공유키를 입력해 주세요.','error','로그인 버튼을 누르면 서버에서 실제 연결을 확인합니다.');return;}
- retireSession();const ticket=authGeneration;loginBusy=true;renderLoginUI();
- syncBroken=false;serverReady=false;
- sessionStorage.setItem(SESSION_TOKEN_KEY,key);
- sessionStorage.setItem(SESSION_EDITOR_KEY,editor());
+ if(signedIn){if(masterPassword())window.DCMMasterSync.logout();else logoutSync();return;}
+ const name=$('ctSyncEditor'),field=$('ctSyncPassword'),who=String(name?.value||'').trim();
+ if(!who||!field?.value){
+  setStatus(!who?'수정자 이름을 입력하세요.':'개인 비밀번호를 입력하세요.','error','');
+  (!who?name:field)?.focus();return;
+ }
+ retireSession();const ticket=authGeneration;
+ loginBusy=true;syncBroken=false;serverReady=false;renderLoginUI();setStatus('로그인 확인 중…','working','');
  try{
-  await quickLogin();
+  const request=post({type:'editorLogin',editor:who,password:field.value});
+  field.value='';
+  const json=await request;
   if(ticket!==authGeneration)return;
-  signedIn=true;
-  if($('ctSyncKey'))$('ctSyncKey').value='';
-  const n=pendingEdits().length;
-  if(n)setStatus('로그인 인증 완료 · 미전송 수정 보관','working','미전송 수정 '+n+'건 · 수정 PIN 적용 후 저장해 주세요.');
- }catch(e){if(ticket!==authGeneration||e.stale)return;signedIn=false;serverReady=false;sessionStorage.removeItem(SESSION_TOKEN_KEY);sessionStorage.removeItem(SESSION_EDITOR_KEY);setStatus(e.status===404?'Apps Script 배포 주소 오류':e.message.includes('공유키')?'공유키 로그인 실패':'로그인 연결 실패','error',e.message);}finally{if(ticket===authGeneration){loginBusy=false;renderLoginUI();updateEditAccess();}}
+  checkVersion(json);
+  if(json.editor!==who||typeof json.session!=='string'||!/^[0-9a-f]{64}$/.test(json.session)||
+    !Number.isInteger(json.expiresIn)||json.expiresIn<=0||json.expiresIn>21600)throw Error('로그인 응답을 확인할 수 없습니다.');
+  const previous=localStorage.getItem(EDITOR_KEY);
+  if(window.DCDW&&!window.DCDW.private){
+   // Preserve pre-upgrade drafts under the last known editor. Never auto-send them.
+   const old=allPending();
+   if(old.some(a=>!a.pendingEditor))originalSetItem.call(localStorage,PENDING_KEY,JSON.stringify(old.map(a=>({...a,pendingEditor:a.pendingEditor||previous||who}))));
+  }
+  localStorage.setItem(EDITOR_KEY,who);
+  session={id:json.session,editor:who};name.value=who;
+  expiryTimer=setTimeout(()=>{if(ticket===authGeneration)logoutSync('로그인 시간이 만료되었습니다. 다시 로그인하세요.',true);},json.expiresIn*1000);
+  signedIn=true;manualPending=pendingEdits().length>0;
+  renderLoginUI();void pullRemote(true);
+ }catch(e){
+  if(ticket!==authGeneration||e.stale)return;
+  signedIn=false;serverReady=false;releaseSession();
+  const msg=e.status===404?'Apps Script 배포 주소 오류':/공유키|DCM_SYNC_KEY/.test(e.message)?'서버 업데이트가 필요합니다.':'로그인 실패';
+  setStatus(msg,'error',/공유키|DCM_SYNC_KEY/.test(e.message)?'관리자에게 공용 Sync 서버 배포를 요청하세요.':e.message);
+ }finally{if(ticket===authGeneration){loginBusy=false;renderLoginUI();if(!signedIn)field.focus();}}
 }
 function installUI(){
  const board=[...document.querySelectorAll('.ct-panel')].find(x=>x.querySelector('h2')?.textContent.includes('Action Board'));
  if(!board||$('ctSyncBar'))return;
  const head=board.querySelector('.section-head');if(!head)return;
  const wrap=document.createElement('div');wrap.id='ctSyncBar';wrap.className='ct-sync-bar';
- const opts=(CFG.editors||[]).map(x=>'<option value="'+esc(x)+'" '+(x===editor()?'selected':'')+'>'+esc(x)+'</option>').join('');
+ const opts=(CFG.editors||[]).map(x=>'<option value="'+esc(x)+'">'+esc(x)+'</option>').join('');
  wrap.innerHTML='<span class="ct-sync-title"><span class="ct-sync-dot"></span><strong>공용 Sync</strong></span>'+
- (opts?'<select id="ctSyncEditor" title="수정자" aria-label="수정자 선택">'+opts+'</select>':'<input id="ctSyncEditor" aria-label="수정자 이름" placeholder="수정자 이름" autocomplete="off">')+
- '<input id="ctSyncKey" type="password" autocomplete="off" spellcheck="false" placeholder="공유키 입력" aria-label="공용 공유키">'+
+ (opts?'<select id="ctSyncEditor" aria-label="수정자 선택"><option value="">수정자 선택</option>'+opts+'</select>':'<input id="ctSyncEditor" aria-label="수정자 이름" placeholder="수정자 이름" autocomplete="username" maxlength="40" spellcheck="false">')+
+ '<input id="ctSyncPassword" type="password" autocomplete="current-password" spellcheck="false" placeholder="개인 비밀번호" aria-label="개인 비밀번호">'+
+ '<span id="ctSyncIdentity" hidden></span>'+
  '<button type="button" class="ct-btn ct-sync-primary" id="ctSyncConnect">로그인</button>'+
  '<button type="button" class="ct-btn" id="ctSyncRefresh" hidden>새로고침</button>'+
- '<button type="button" class="ct-btn" id="ctSyncEditAuth" hidden>수정 PIN 입력</button>'+
  '<button type="button" class="ct-btn" id="ctSyncSavePending" hidden>미전송 저장</button>'+
- '<span id="ctSyncPinRow" class="ct-sync-pin-row" hidden><input id="ctSyncEditorPin" type="password" autocomplete="off" spellcheck="false" placeholder="개인 수정 PIN" aria-label="개인 수정 PIN"><button type="button" class="ct-btn" id="ctSyncPinApply">PIN 적용</button></span>'+
  '<span id="ctSyncStatus" class="ct-sync-status idle" role="status" aria-live="polite">로그인 필요</span>'+
- '<small id="ctSyncMeta" class="ct-sync-meta">공유키로 로그인 후 필요한 경우 수정 PIN을 입력합니다.</small>';
- head.appendChild(wrap);if(!opts&&$('ctSyncEditor'))$('ctSyncEditor').value=editor();
- $('ctSyncEditor')?.addEventListener('change',e=>{
-  localStorage.setItem(EDITOR_KEY,e.target.value);
-  logoutSync('수정자가 변경되었습니다. 다시 로그인해 주세요.');
- });
- $('ctSyncConnect')?.addEventListener('click',signInFromButton);
- $('ctSyncKey')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();void signInFromButton();}});
- $('ctSyncRefresh')?.addEventListener('click',()=>{if(signedIn)void pullRemote(true);});
- $('ctSyncEditAuth')?.addEventListener('click',()=>{if(!signedIn)return;const row=$('ctSyncPinRow');if(row){row.hidden=!row.hidden;if(!row.hidden)$('ctSyncEditorPin')?.focus();}});
- $('ctSyncPinApply')?.addEventListener('click',()=>{
-  if(!signedIn)return;
-  const pin=String($('ctSyncEditorPin')?.value||'').trim();
-  if(!pin){setStatus('개인 수정 PIN을 입력해 주세요.','error');return;}
-  sessionStorage.setItem(EDITOR_PIN_SESSION,pin);
-  if($('ctSyncEditorPin'))$('ctSyncEditorPin').value='';
-  if($('ctSyncPinRow'))$('ctSyncPinRow').hidden=true;
-  renderLoginUI();updateEditAccess();
-  setStatus('PIN 입력됨 · 실제 저장 시 서버에서 인증','ok','개인 PIN은 공유키와 별개이며, 저장 시 담당자 권한을 확인합니다.');
- });
- $('ctSyncSavePending')?.addEventListener('click',async()=>{
-  if(!signedIn)return;
-  if(!editorPin()&&!(!!window.DCMMasterSync?.isMaster?.())){
-   setStatus('미전송 내용 저장에는 개인 수정 PIN이 필요합니다.','error');
-   if($('ctSyncPinRow'))$('ctSyncPinRow').hidden=false;return;
-  }
-  const saved=await flushPendingEdits();
+ '<small id="ctSyncMeta" class="ct-sync-meta"></small>';
+ head.appendChild(wrap);
+ const name=$('ctSyncEditor'),field=$('ctSyncPassword');
+ name.value=editor();
+ name.addEventListener('change',()=>{if(!signedIn&&!loginBusy)field.value='';});
+ name.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();field.focus();}});
+ $('ctSyncConnect').addEventListener('click',signInFromButton);
+ field.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();void signInFromButton();}});
+ $('ctSyncRefresh').addEventListener('click',()=>{if(signedIn)void pullRemote(true);});
+ $('ctSyncSavePending').addEventListener('click',async()=>{
+  if(!signedIn||!serverReady)return;
+  const ticket=authGeneration;
+  const saved=await flushPendingEdits(true);
+  if(ticket!==authGeneration)return;
   if(saved)await pullRemote(true);
   renderLoginUI();
  });
@@ -225,17 +235,26 @@ function enrichActions(actions){
   });
 }
 async function post(payload){
- if(!endpoint()||!hasReadAuth())throw new Error(!endpoint()?'Apps Script URL 미설정':'먼저 공용 Sync에 로그인해 주세요');
- if(payload.type==='save'&&!serverReady)throw new Error('공용 연결이 확인되지 않아 저장하지 않았습니다. 변경 내용은 이 브라우저에 남아 있습니다.');
- const ticket=authGeneration,identity=JSON.stringify([token(),editor(),masterPassword()]),controller=new AbortController();
- const timeout=['syncLogin','actionRevision'].includes(payload.type)?9000:payload.type==='load'?30000:24000;
+ const loggingIn=payload.type==='editorLogin';
+ if(!endpoint()||(!loggingIn&&!hasReadAuth()))throw new Error(!endpoint()?'Apps Script URL 미설정':'먼저 공용 Sync에 로그인해 주세요.');
+ if(payload.type==='save'&&!serverReady)throw new Error('공용 연결이 확인되지 않아 변경 내용을 보관합니다.');
+ const ticket=authGeneration,identity=session,master=masterPassword(),controller=new AbortController();
+ const timeout=['editorLogin','actionRevision'].includes(payload.type)?12000:payload.type==='load'?30000:24000;
  const timer=setTimeout(()=>controller.abort(),timeout);activeRequests.add(controller);
- const check=()=>{if(ticket!==authGeneration||identity!==JSON.stringify([token(),editor(),masterPassword()]))throw retiredRequest();};
+ const check=()=>{if(ticket!==authGeneration||identity!==session||master!==masterPassword())throw retiredRequest();};
  try{
-  const res=await fetch(endpoint(),{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...payload,token:token(),editor:editor(),masterPassword:masterPassword()}),signal:controller.signal});
+  const body=loggingIn?payload:master?{...payload,masterPassword:master}:{...payload,session:identity.id};
+  const res=await fetch(endpoint(),{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body),signal:controller.signal,credentials:'omit',cache:'no-store'});
   check();if(!res.ok){const error=new Error(res.status===404?'HTTP 404 · Google Apps Script 배포 URL이 유효하지 않습니다':'HTTP '+res.status);error.status=res.status;throw error;}
   let json;try{json=await res.json();}catch(_){throw new Error('공용 저장소 응답을 읽지 못했습니다. 다시 조회해 주세요.');}
-  check();if(json?.ok!==true)throw new Error(json?.error||'Sync 실패');
+  check();
+  if(json?.ok!==true){
+   if(json?.code==='SESSION_EXPIRED'&&session){
+    logoutSync('로그인이 만료되었습니다. 미전송 내용은 보관됩니다.',true);throw retiredRequest();
+   }
+   if(json?.code==='ACCESS_DENIED'&&session){editableKeys.clear();updateEditAccess();revisionSupported=false;}
+   throw new Error(json?.error||'Sync 실패');
+  }
   if(window.DCDW&&!window.DCDW.private){
    delete json.updatedBy;
    for(const item of [...(Array.isArray(json.actions)?json.actions:[]),...(Array.isArray(json.events)?json.events:[])]){
@@ -248,8 +267,19 @@ async function post(payload){
  }catch(e){check();if(e.name==='AbortError')throw new Error('공용 저장소 응답 시간 초과 · '+timeout/1000+'초 · 연결을 확인해 주세요');throw e;}
  finally{clearTimeout(timer);activeRequests.delete(controller);}
 }
-function pendingEdits(){
+function allPending(){
  try{const x=JSON.parse(localStorage.getItem(PENDING_KEY)||'[]');return Array.isArray(x)?x.map(a=>({...a,changedFields:(a.changedFields||[]).filter(f=>ACTIVE_ACTION_FIELDS.includes(f))})).filter(a=>a.changedFields.length):[];}catch(e){return [];}
+}
+function personalQueue(){return window.DCDW&&!window.DCDW.private;}
+function pendingEdits(){return allPending().filter(a=>!personalQueue()||!a.pendingEditor||a.pendingEditor===editor());}
+function writePending(map){
+ const items=[...map.values()];
+ if(personalQueue()){
+  const who=editor();
+  for(const item of items)item.pendingEditor=who;
+  items.push(...allPending().filter(a=>a.pendingEditor&&a.pendingEditor!==who));
+ }
+ originalSetItem.call(localStorage,PENDING_KEY,JSON.stringify(items));
 }
 function stagePendingEdits(changes){
  const map=new Map(pendingEdits().filter(a=>a&&a.key).map(a=>[a.key,a]));
@@ -268,7 +298,7 @@ function stagePendingEdits(changes){
    });
    if(old.changedFields.length)map.set(a.key,old);
  });
- originalSetItem.call(localStorage,PENDING_KEY,JSON.stringify([...map.values()]));
+ writePending(map);
 }
 function acknowledgePendingEdits(sent){
  const map=new Map(pendingEdits().filter(a=>a?.key).map(a=>[a.key,a]));
@@ -283,10 +313,11 @@ function acknowledgePendingEdits(sent){
    });
    if(!current.changedFields.length)map.delete(a.key);
  });
- originalSetItem.call(localStorage,PENDING_KEY,JSON.stringify([...map.values()]));
+ writePending(map);
 }
-async function flushPendingEdits(){
- if(flushingPending||!serverReady)return false;
+async function flushPendingEdits(explicit=false){
+ if(flushingPending||!serverReady||!signedIn)return false;
+ if(manualPending&&!explicit){setStatus('미전송 수정 보관 중','working','내용을 확인하고 미전송 저장을 눌러 주세요.');return false;}
  const ticket=authGeneration;if(!pendingEdits().length)return true;
  flushingPending=true;
  try{
@@ -294,11 +325,13 @@ async function flushPendingEdits(){
   while((items=pendingEdits()).length){
    if(ticket!==authGeneration)throw retiredRequest();
    setStatus('저장 대기 '+items.length+'건 전송 중…','working');
-   const enriched=enrichActions(items),expected=editor(),isMaster=!!window.DCMMasterSync?.isMaster?.();
-   if(!isMaster&&!editorPin())throw new Error('개인별 수정 PIN을 입력한 후 공용 Sync에 연결해 주세요.');
-   for(const a of enriched){if(!canEditFor(a.manager))throw new Error('편집 권한 없음: '+expected+' 담당 거래처만 수정할 수 있습니다 ('+a.key+').');}
+   const enriched=enrichActions(items);
+   for(const a of enriched){
+    delete a.pendingEditor;
+    if(!canEditFor(a.manager,a.key))throw new Error('담당 거래처만 저장할 수 있습니다. 미전송 내용을 유지합니다.');
+   }
    actionEpoch++;
-   const json=await post({type:'save',mode:'edit',editor:expected,editorPin:editorPin(),masterPassword:isMaster?sessionStorage.getItem('dcm-dashboard-master-password')||'':'',actions:enriched});
+   const json=await post({type:'save',mode:'edit',actions:enriched});
    if(ticket!==authGeneration)throw retiredRequest();
    if(!Number.isInteger(json.changedRows)||json.changedRows<0||json.changedRows>items.length)throw Error('공용 저장 결과를 확인하지 못했습니다. 미전송 내용을 보관합니다.');
    acknowledgePendingEdits(items);actionEpoch++;
@@ -306,7 +339,7 @@ async function flushPendingEdits(){
    setStatus(remaining?'새 수정 '+remaining+'건 저장 대기':'저장 확인 ✓',remaining?'working':'ok',json.updatedAt?
     '공용 마지막 수정: '+(json.updatedBy||editor())+' · '+new Date(json.updatedAt).toLocaleString('ko-KR'):'전송한 변경사항의 공용 저장을 확인했습니다.');
   }
-  return true;
+  manualPending=false;return true;
  }catch(e){
   if(ticket===authGeneration&&!e.stale){console.warn('[DCM Action Sync] pending save failed',e);setStatus('로컬 임시보관 · 공용 저장 확인 필요','error',e.message);}
   return false;
@@ -316,7 +349,7 @@ async function pushChanged(actions){
  if(!actions?.length)return;
  stagePendingEdits(actions);
  if(!serverReady){
-   setStatus('미전송 수정 내용 보관 중','error','공용 Sync 로그인과 수정 PIN 인증 후 다시 저장해 주세요.');
+   setStatus('미전송 수정 내용 보관 중','error','공용 Sync에 다시 로그인한 후 미전송 저장을 눌러 주세요.');
    return;
  }
  await flushPendingEdits();
@@ -324,14 +357,14 @@ async function pushChanged(actions){
 
 function riskSignature(snapshot){return hash((snapshot||[]).map(a=>[a.key,a.priority,a.businessName,a.outlet,a.manager,a.aging]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))));}
 async function pushRiskSnapshot(force=false){
- if(window.DCDW&&!window.DCDW.private)return false;
+ if(!masterPassword())return false;
  if(!endpoint()||!hasReadAuth()||syncBroken||!serverReady)return;
  const snapshot=allRiskRows();if(!snapshot.length)return;
  const ticket=authGeneration,sig=riskSignature(snapshot);if(!force&&sessionStorage.getItem(RISK_HASH_KEY)===sig)return;
  try{
    if(!pendingEdits().length&&!flushingPending)setStatus('거래처 목록 동기화 중…','working');
    actionEpoch++;
-   const json=await post({type:'save',mode:'snapshot',editor:editor(),actions:snapshot});
+   const json=await post({type:'save',mode:'snapshot',actions:snapshot});
    if(ticket!==authGeneration)return;
    if(!Number.isInteger(json.changedRows)||json.changedRows<0||json.changedRows>snapshot.length)throw Error('거래처 목록 저장 결과를 확인하지 못했습니다.');
    actionEpoch++;sessionStorage.setItem(RISK_HASH_KEY,sig);
@@ -345,37 +378,53 @@ function pullRemote(force=false){
  if(pullTask)return pullTask;
  installUI();
  if(!endpoint()){setStatus('Apps Script 연동 주소 미설정','error');return Promise.resolve(false);}
- if(!hasReadAuth()){setStatus('공유키 로그인 필요','idle');return Promise.resolve(false);}
+ if(!hasReadAuth()){setStatus('로그인 필요','idle');return Promise.resolve(false);}
  if(!force&&(syncBroken||!signedIn||document.visibilityState!=='visible'||isEditing()))return Promise.resolve(false);
  const ticket=authGeneration,epoch=actionEpoch,before=localStorage.getItem(ACTION_KEY);
  const task=(async()=>{
   try{
    setStatus('공용 조치 데이터 확인 중…','working');
    const json=await post({type:'load'});if(ticket!==authGeneration)return false;
-   if(json.version!==REQUIRED_API_VERSION){serverReady=false;syncBroken=true;setStatus('연동 서버 버전 불일치','error','관리자가 서버 배포 버전을 확인해야 합니다.');return false;}
+   checkVersion(json);
    const remote=validateActions(json.actions);
+   if(!masterPassword()){
+    if(!Array.isArray(json.editableKeys)||json.editableKeys.some(k=>typeof k!=='string'||k.split('|||').length!==2))
+     throw Error('편집 가능한 거래처를 확인하지 못했습니다.');
+    editableKeys=new Set(json.editableKeys);
+   }
    serverReady=true;syncBroken=false;signedIn=true;renderLoginUI();updateEditAccess();
-   const pending=pendingEdits().length;
-   if(pending){
-    setStatus('연결됨 · 미전송 수정 '+pending+'건 보존','working','공용 조회 인증은 성공했습니다. 수정 PIN을 적용하고 미전송 저장을 눌러주세요.');return true;
+   const pending=pendingEdits();
+   if(pending.length){
+    if(personalQueue()&&epoch===actionEpoch&&!flushingPending){
+     // Reapply only this account's staged fields after reload or account switching.
+     const rows=new Map(remote.map(a=>[a.key,a]));
+     for(const a of pending){
+      const row=rows.get(a.key)||{key:a.key};
+      for(const field of a.changedFields)row[field]=a[field];
+      rows.set(a.key,row);
+     }
+     const merged=[...rows.values()];
+     lastRevision=json.revision;lastDashboardRevision=json.dashboardRevision;revisionSupported=json.revision!==undefined;
+     originalSetItem.call(localStorage,ACTION_KEY,JSON.stringify(merged));
+     window.dispatchEvent(new CustomEvent('dcm-action-sync-applied',{detail:{actions:merged}}));
+    }
+    setStatus('연결됨 · 미전송 수정 '+pending.length+'건 보존','working','내용을 확인하고 미전송 저장을 눌러 주세요.');return true;
    }
    if(epoch!==actionEpoch||localStorage.getItem(ACTION_KEY)!==before||flushingPending){setStatus('조회 중 변경한 내용 유지','working','다음 새로고침에서 최신 공용 자료를 다시 확인합니다.');return true;}
-   if(Object.prototype.hasOwnProperty.call(json,'revision')){lastRevision=json.revision;revisionSupported=true;}
+   if(Object.prototype.hasOwnProperty.call(json,'revision')){lastRevision=json.revision;lastDashboardRevision=json.dashboardRevision;revisionSupported=true;}
    const rHash=actionHash(remote),lHash=actionHash(getLocalActions());
    const meta='조회 확인: '+new Date().toLocaleString('ko-KR')+(json.updatedAt?' · 공용 마지막 수정: '+(json.updatedBy||'-')+' · '+new Date(json.updatedAt).toLocaleString('ko-KR'):'');
    if(rHash!==lHash){
     if(isEditing()&&!force){setStatus('새 공용 데이터 있음 · 작성 내용 유지','working',meta);return true;}
-    originalSetItem.call(localStorage,ACTION_KEY,JSON.stringify(remote));sessionStorage.setItem(REMOTE_HASH_KEY,rHash);
+    originalSetItem.call(localStorage,ACTION_KEY,JSON.stringify(remote));
     window.dispatchEvent(new CustomEvent('dcm-action-sync-applied',{detail:{actions:remote}}));
    }
    lastPullAt=Date.now();setStatus(remote.length?'공용 조치 데이터 조회 확인':'공용 조치 데이터 0건 확인','ok',meta);syncReasonOptions();return true;
   }catch(e){
    if(ticket!==authGeneration||e.stale)return false;
    console.warn('[DCM Action Sync] load failed',e);serverReady=false;
-   const message=String(e?.message||'요청 실패'),wrongKey=message.includes('공유키가 올바르지 않습니다')||message.includes('DCM_SYNC_KEY가 설정되지 않았습니다');
    if(e.status===404)syncBroken=true;
-   if(wrongKey){logoutSync('공유키 로그인 실패');setStatus('공유키 로그인 실패','error',message);}
-   else setStatus(e.status===404?'Apps Script 배포 주소 오류':'공용 조회 실패 · 이전 자료 유지','error',message);
+   setStatus(e.status===404?'Apps Script 배포 주소 오류':'공용 조회 실패 · 이전 자료 유지','error',e.message);
    renderLoginUI();updateEditAccess();return false;
   }
  })();
@@ -406,32 +455,36 @@ async function checkRevision(){
   if(generation!==authGeneration)return;
   revisionFailures=0;revisionRetryAt=0;
   if(json.version!==REQUIRED_API_VERSION)return;
-  if(!revisionSupported||json.revision!==lastRevision){await pullRemote(false);}
+  if(!revisionSupported||json.revision!==lastRevision||json.dashboardRevision!==lastDashboardRevision){await pullRemote(false);}
  }catch(e){if(generation===authGeneration&&!e.stale){revisionRetryAt=Date.now()+Math.min(300000,30000*2**Math.min(revisionFailures++,4));console.warn('[DCM Action Sync] revision check failed',e);}}
  finally{if(generation===authGeneration)revisionBusy=false;}
 }
 function start(){
  // Preserve historic user-selected reason codes; remapping is not safe without server mapping.
  migrateRetiredReason08();
- // The previous browser-persisted shared secret caused stale-key login loops.
- localStorage.removeItem(LEGACY_TOKEN_KEY);
- if(sessionStorage.getItem(SESSION_EDITOR_KEY)!==editor()){
-  sessionStorage.removeItem(SESSION_TOKEN_KEY);sessionStorage.removeItem(EDITOR_PIN_SESSION);
- }
+ // Ignore and remove all credentials used by the old two-step client.
+ globalThis.localStorage.removeItem(LEGACY_TOKEN_KEY);
+ for(const key of OLD_SECRETS)sessionStorage.removeItem(key);
  installUI();observeBoard();
- if(masterPassword()&&!token()){
-  signedIn=true;serverReady=true;renderLoginUI();updateEditAccess();void pullRemote(true);
- }else if(token()){
-  quickLogin().catch(e=>{if(e.stale)return;serverReady=false;signedIn=false;setStatus('공용 Sync 재인증 필요','error',e.message);});
+ function connectMaster(){
+  if(!masterPassword())return;
+  retireSession();releaseSession();signedIn=true;serverReady=false;manualPending=pendingEdits().length>0;
+  if($('ctSyncPassword'))$('ctSyncPassword').value='';
+  renderLoginUI();void pullRemote(true);
  }
- else setStatus('로그인 필요','idle','담당자 선택 후 공유키를 입력하고 로그인 버튼을 눌러주세요.');
+ if(masterPassword())connectMaster();
+ else setStatus('로그인 필요','idle','개인 비밀번호로 로그인하면 담당 거래처를 수정할 수 있습니다.');
  if(pollTimer)clearInterval(pollTimer);const poll=Math.max(30000,Number(CFG.pollMs)||30000);pollTimer=setInterval(()=>checkRevision(),poll);
- window.addEventListener('dcm-master-authenticated',()=>{if(masterPassword()){retireSession();signedIn=true;serverReady=true;renderLoginUI();updateEditAccess();void pullRemote(true);}});
+ window.addEventListener('dcm-master-authenticated',connectMaster);
+ window.addEventListener('pagehide',e=>{if(!e.persisted&&session){retireSession();releaseSession();}});
  window.addEventListener('dcm-master-logged-out',()=>{logoutSync('마스터 모드가 종료되었습니다.');});
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Date.now()-lastPullAt>poll)void checkRevision();});
  window.addEventListener('online',()=>{revisionRetryAt=0;void checkRevision();});
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(start,100),{once:true});else setTimeout(start,100);
-window.DCMActionSync={pull:()=>pullRemote(true),push:()=>flushPendingEdits(),pushRisk:()=>pushRiskSnapshot(true),allRisk:()=>allRiskRows(),srmRows:()=>getData(),srmActions:()=>getLocalActions(),canEditFor,editorName:()=>editor(),isConnected:()=>signedIn,srmRequest:payload=>post({...payload,actor:editor()}),reasons:REASONS};
+window.DCMActionSync={pull:()=>pullRemote(true),push:()=>flushPendingEdits(),pushRisk:()=>pushRiskSnapshot(true),allRisk:()=>allRiskRows(),srmRows:()=>getData(),srmActions:()=>getLocalActions(),canEditFor,editorName:()=>editor(),isConnected:()=>signedIn,srmRequest:payload=>{
+ if(!['srmList','srmAppend'].includes(payload?.type)||payload.scope!=='master')return Promise.reject(Error('지원하지 않는 협의 요청입니다.'));
+ return post(payload);
+},reasons:REASONS};
 })();
 

@@ -10,7 +10,9 @@ const DCM_PARTNER_ACTION_FIELDS = ['reasonCode','plan','dueDate','status'];
 const DCM_SRM_SHEET = 'SRM Events';
 const DCM_SRM_FIELDS = ['eventId','key','outlet','businessNo','entity','type','status','reason','erpVendor','contactTarget','detail','nextAction','owner','dueDate','baselineMonth','actor','side','updatedAt','verificationMonth','result','requestId'];
 const DCM_SYNC_API_VERSION = '20261008-seven-reasons-fast-v3';
-const DCM_SYNC_BUILD = '20261020-partner-fast-bootstrap-v2';
+const DCM_SYNC_BUILD = '20261216-editor-session-v1';
+const DCM_SESSION_SECONDS = 14400;
+const DCM_ACTION_ADMIN = '배영훈';
 const DCM_ACTION_REVISION_KEY = 'DCM_ACTION_REVISION';
 const DCM_DASHBOARD_REVISION_KEY = 'DCM_DASHBOARD_REVISION';
 const DCM_PARTNER_CACHE_TTL = 600;
@@ -25,8 +27,7 @@ function doGet(e) {
     const type = String(e && e.parameter && e.parameter.type || '');
     if (type === 'health') return json_({ok:true, service:'DCM Action Sync',version:DCM_SYNC_API_VERSION,build:DCM_SYNC_BUILD});
     if (type === 'dashboard') throw new Error('마스터 데이터는 인증된 POST 요청으로만 조회할 수 있습니다.');
-    assertToken_(e && e.parameter && e.parameter.token);
-    return json_({ok:true, ...loadActions_(), reasons:loadReasons_()});
+    throw new Error('공용 조치는 인증된 POST 요청으로만 조회할 수 있습니다.');
   } catch (err) {
     return json_({ok:false, error:String(err && err.message || err)});
   }
@@ -91,43 +92,63 @@ function doPost(e) {
     }
     if (body.type === 'saveDashboard') {
       assertMasterPassword_(body.password);
-      const result = saveDashboardData_(Array.isArray(body.data) ? body.data : [], body.editor || 'MASTER');
+      const result = saveDashboardData_(Array.isArray(body.data) ? body.data : [], 'MASTER');
       return json_({ok:true, ...result});
     }
-    assertSyncReadAuth_(body);
-    if (body.type === 'syncLogin') return json_({ok:true,version:DCM_SYNC_API_VERSION,build:DCM_SYNC_BUILD});
-    if (body.type === 'actionRevision') return json_({ok:true,version:DCM_SYNC_API_VERSION,build:DCM_SYNC_BUILD,revision:actionRevision_()});
-    if (body.type === 'srmList') return json_({ok:true,...loadSrmEvents_('')});
-    if (body.type === 'srmAppend') return json_({ok:true,...withSrmLock_(()=>appendSrmEvent_(body,'master',''))});
+    if (body.type === 'editorLogin') return json_(loginEditor_(body));
+    if (body.type === 'editorLogout') {
+      // Logout is idempotent, including after expiry or a password change.
+      if (validSessionId_(body.session)) CacheService.getScriptCache().remove(sessionKey_(body.session));
+      return json_({ok:true});
+    }
+    const auth=syncPrincipal_(body);
+    if (body.type === 'syncLogin') return json_({ok:true,version:DCM_SYNC_API_VERSION,build:DCM_SYNC_BUILD,editor:auth.name});
+    if (body.type === 'actionRevision') return json_({ok:true,version:DCM_SYNC_API_VERSION,build:DCM_SYNC_BUILD,revision:actionRevision_(),dashboardRevision:dashboardRevision_()});
+    if (body.type === 'srmList') {
+      const result=loadSrmEvents_('');
+      if(!auth.master)result.events.forEach(stripStaff_);
+      return json_({ok:true,...result});
+    }
+    if (body.type === 'srmAppend') return json_({ok:true,...withSrmLock_(()=>{
+      const current=syncPrincipal_(body);
+      assertActionEditorAccess_(current.name,[{key:body.key}]);
+      return appendSrmEvent_({...body,actor:current.name},'master','');
+    })});
     if (body.type === 'load') {
-      const revision=actionRevision_(); // Capture before the sheet read.
-      return json_({ok:true, ...loadActions_(false), reasons:loadReasons_(),version:DCM_SYNC_API_VERSION,build:DCM_SYNC_BUILD,revision:revision});
+      const revision=actionRevision_(),dashboardRevision=dashboardRevision_();
+      const result=loadActions_(false);
+      if(!auth.master){
+        // Public rows have no manager. Return this editor's allowed keys only.
+        result.editableKeys=[];
+        getAuthoritativeActionManagers_().forEach((owner,key)=>{
+          if(allowedOwner_(auth.name,owner))result.editableKeys.push(key);
+        });
+        result.actions.forEach(stripStaff_);delete result.updatedBy;
+      }
+      return json_({ok:true,...result,reasons:loadReasons_(),version:DCM_SYNC_API_VERSION,build:DCM_SYNC_BUILD,revision,dashboardRevision});
     }
     if (body.type === 'syncReasons') return json_({ok:true,reasons:loadReasons_(),version:DCM_SYNC_API_VERSION});
-    if (body.type === 'repairReasonValidation') {
-      return json_({ok:true,...withActionLock_(function(){return repairActionReasonValidation();})});
-    }
+    if (body.type === 'repairReasonValidation' && auth.master)
+      return json_({ok:true,...withActionLock_(()=>repairActionReasonValidation())});
     if (body.type !== 'save') throw new Error('지원하지 않는 요청입니다.');
-    const incomingActions=Array.isArray(body.actions)?body.actions:[];
-    const mode=String(body.mode||'edit');
-    const result=withActionLock_(function(){
-      if(mode==='edit')assertActionEditorAccess_(body.editor,body.editorPin,incomingActions,body.masterPassword);
-      return saveActions_(incomingActions,body.editor||'',mode);
+    const mode=body.mode===undefined?'edit':body.mode,incoming=body.actions;
+    if(!Array.isArray(incoming)||!incoming.length||!(mode==='edit'||(mode==='snapshot'&&auth.master)))
+      throw new Error('허용되지 않은 조치 저장 요청입니다.');
+    const result=withActionLock_(()=>{
+      // Re-check the session and the latest assignments under the same lock as the write.
+      const current=syncPrincipal_(body);
+      if(mode==='snapshot')return saveActions_(incoming,current.name,mode);
+      const managers=assertActionEditorAccess_(current.name,incoming);
+      const checked=incoming.map(a=>{
+        const [outlet,businessNo]=a.key.split('|||');
+        return {...a,outlet,businessNo,manager:managers.get(a.key),modifiedBy:current.name};
+      });
+      return saveActions_(checked,current.name,mode);
     });
-    return json_({ok:true, ...result});
+    return json_({ok:true,...result});
   } catch (err) {
-    return json_({ok:false, error:String(err && err.message || err)});
+    return json_({ok:false,code:err.code||'',error:String(err && err.message || err)});
   }
-}
-
-function setSyncKey() {
-  const ui = SpreadsheetApp.getUi();
-  const res = ui.prompt('DCM 공용 Sync 공유키 설정', '배영훈·정직한·임인숙 세 분이 브라우저에서 입력할 공용키를 설정하세요.', ui.ButtonSet.OK_CANCEL);
-  if (res.getSelectedButton() !== ui.Button.OK) return;
-  const key = res.getResponseText().trim();
-  if (!key) throw new Error('공유키가 비어 있습니다.');
-  PropertiesService.getScriptProperties().setProperty('DCM_SYNC_KEY', key);
-  ui.alert('공유키가 저장되었습니다.');
 }
 
 function setMasterPassword() {
@@ -166,20 +187,83 @@ function setupDcmActionSync() {
   ensurePartnerActionColumns_(ss.getSheetByName(DCM_SHEET));
 }
 
-function assertToken_(token) {
-  const expected = PropertiesService.getScriptProperties().getProperty('DCM_SYNC_KEY');
-  if (!expected) throw new Error('Apps Script의 DCM_SYNC_KEY가 설정되지 않았습니다.');
-  if (!token || token !== expected) throw new Error('공유키가 올바르지 않습니다.');
-}
-
-function assertSyncReadAuth_(body) {
-  // An authenticated Bae master session may read/write Action Sync without a second shared key.
-  // Every request still checks the server-side master secret. Other editors require DCM_SYNC_KEY.
-  if (body && body.editor === '배영훈' && body.masterPassword) {
-    assertMasterPassword_(body.masterPassword);
-    return;
+// Personal sessions are independent of master and partner credentials. Only a
+// digest is used as the cache key. Losing a cache entry always requires login.
+function stripStaff_(item){
+  for(const record of [item,item.masterAction,item.partnerAction]){
+    if(record)for(const field of ['manager','owner','actor','modifiedBy','updatedBy'])delete record[field];
   }
-  assertToken_(body && body.token);
+}
+function editorProperty_(name){
+  return typeof name==='string'&&Object.prototype.hasOwnProperty.call(DCM_EDITOR_PIN_PROPERTIES,name)
+    ?DCM_EDITOR_PIN_PROPERTIES[name]:'';
+}
+function personalSecret_(name,props){
+  const key=editorProperty_(name),pin=key&&props.getProperty(key);
+  if(!pin||pin.length<8)return '';
+  // A shared, duplicate, or master password must never open a personal session.
+  const separate=['DCM_SYNC_KEY','DCM_MASTER_PASSWORD',...Object.values(DCM_EDITOR_PIN_PROPERTIES),
+    ...DCM_PARTNERS.map(partnerPasswordKey_)];
+  return separate.some(other=>other!==key&&props.getProperty(other)===pin)?'':pin;
+}
+function digest_(text){
+  return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,text,Utilities.Charset.UTF_8));
+}
+function sessionKey_(id){return 'editor:v1:'+digest_(id);}
+function validSessionId_(id){return typeof id==='string'&&/^[0-9a-f]{64}$/.test(id);}
+function syncAuthError_(code,message){
+  const err=new Error(message);err.code=code;throw err;
+}
+function loginEditor_(body){
+  const name=typeof body.editor==='string'?body.editor.trim():'';
+  const failure='수정자 이름과 개인 비밀번호를 확인해 주세요.';
+  const property=editorProperty_(name);
+  if(!property||typeof body.password!=='string'||body.token||body.masterPassword||body.session||body.editorPin)
+    syncAuthError_('LOGIN_FAILED',failure);
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(5000))throw new Error('저장이 진행 중입니다. 잠시 후 다시 로그인해 주세요.');
+  try{
+    const props=PropertiesService.getScriptProperties(),attemptKey=property+'_ATTEMPTS';
+    const now=Date.now(),attempts=JSON.parse(props.getProperty(attemptKey)||'null');
+    const active=attempts&&attempts.until>now?attempts:{count:0,until:now+60000};
+    if(active.count>=5)syncAuthError_('LOGIN_DELAY','잠시 후 다시 로그인해 주세요.');
+    const pin=personalSecret_(name,props);
+    if(!pin||body.password!==pin){
+      active.count++;props.setProperty(attemptKey,JSON.stringify(active));
+      syncAuthError_('LOGIN_FAILED',failure);
+    }
+    if(attempts)props.deleteProperty(attemptKey);
+    const id=(Utilities.getUuid()+Utilities.getUuid()).replace(/-/g,'').toLowerCase();
+    if(!validSessionId_(id))throw new Error('로그인 세션을 만들지 못했습니다.');
+    const expires=now+DCM_SESSION_SECONDS*1000;
+    const entry={name,expires,proof:digest_(id+':'+name+':'+pin)};
+    CacheService.getScriptCache().put(sessionKey_(id),JSON.stringify(entry),DCM_SESSION_SECONDS);
+    return {ok:true,version:DCM_SYNC_API_VERSION,build:DCM_SYNC_BUILD,editor:name,session:id,expiresIn:DCM_SESSION_SECONDS};
+  }finally{lock.releaseLock();}
+}
+function syncPrincipal_(body){
+  if(body.masterPassword&&!body.session&&!body.token&&!body.editorPin){
+    assertMasterPassword_(body.masterPassword);
+    if(body.editor&&body.editor!==DCM_ACTION_ADMIN)throw new Error('마스터 수정자 정보가 일치하지 않습니다.');
+    return {name:DCM_ACTION_ADMIN,master:true};
+  }
+  const expired=()=>syncAuthError_('SESSION_EXPIRED','로그인이 만료되었습니다. 다시 로그인해 주세요.');
+  const id=body.session;
+  if(!validSessionId_(id)||body.masterPassword||body.editorPin||body.token||body.password)expired();
+  const cache=CacheService.getScriptCache(),key=sessionKey_(id);
+  const entry=JSON.parse(cache.get(key)||'null');
+  if(!entry||!Number.isFinite(entry.expires)||entry.expires<=Date.now()||(body.editor&&body.editor!==entry.name))expired();
+  const property=editorProperty_(entry.name);
+  const pin=property&&PropertiesService.getScriptProperties().getProperty(property);
+  if(!pin||digest_(id+':'+entry.name+':'+pin)!==entry.proof){cache.remove(key);expired();}
+  return {name:entry.name,master:false};
+}
+// Owner-only preflight. No passwords, credentials or authorization lists in health responses.
+function checkEditorSetup(){
+  const props=PropertiesService.getScriptProperties();
+  const fix=Object.keys(DCM_EDITOR_PIN_PROPERTIES).filter(name=>!personalSecret_(name,props));
+  if(fix.length)throw new Error('개인 비밀번호 설정을 확인하세요. '+fix.join(', '));
+  return '개인 비밀번호 설정 확인 완료';
 }
 function actionRevision_() {
   return PropertiesService.getScriptProperties().getProperty(DCM_ACTION_REVISION_KEY) || '';
@@ -198,64 +282,53 @@ function assertMasterPassword_(password) {
 }
 
 
-/* Named editor authorization for shared Sync writes. The shared Sync key grants
- * read/snapshot access, NOT the authority to impersonate another editor.
- * Configure Script Properties: DCM_EDITOR_PIN_BAE, DCM_EDITOR_PIN_JEONG, DCM_EDITOR_PIN_LIM.
- */
+// Existing editor properties remain the source of personal credentials.
 const DCM_EDITOR_PIN_PROPERTIES={'배영훈':'DCM_EDITOR_PIN_BAE','정직한':'DCM_EDITOR_PIN_JEONG','임인숙':'DCM_EDITOR_PIN_LIM'};
 function setNamedEditorPin() {
   // Run manually by the authorized Apps Script administrator.
   const ui=SpreadsheetApp.getUi();
-  const who=ui.prompt('공용 Sync 개인 수정 PIN 설정',
+  const who=ui.prompt('공용 Sync 개인 비밀번호 설정',
     '설정할 담당자명을 입력하세요: 배영훈 / 정직한 / 임인숙',ui.ButtonSet.OK_CANCEL);
   if(who.getSelectedButton()!==ui.Button.OK)return;
   const editor=String(who.getResponseText()||'').trim();
-  const key=DCM_EDITOR_PIN_PROPERTIES[editor];
+  const key=editorProperty_(editor);
   if(!key)throw new Error('배영훈, 정직한, 임인숙 중 선택해야 합니다.');
-  const answer=ui.prompt(editor+' 개인 수정 PIN',
-    '본인만 아는 8자리 이상의 수정 PIN을 입력하세요. 공유키와 다른 값을 사용하세요.',
+  const answer=ui.prompt(editor+' 개인 비밀번호',
+    '다른 계정과 공유하지 않는 8자 이상의 개인 비밀번호를 입력하세요.',
     ui.ButtonSet.OK_CANCEL);
   if(answer.getSelectedButton()!==ui.Button.OK)return;
   const pin=String(answer.getResponseText()||'').trim();
-  if(pin.length<8)throw new Error('수정 PIN은 8자리 이상이어야 합니다.');
-  PropertiesService.getScriptProperties().setProperty(key,pin);
-  ui.alert(editor+' 개인 PIN이 저장되었습니다. PIN은 팀 공용 채팅에 공유하지 마세요.');
-}
-function assertNamedEditorPin_(editor,pin){
-  const name=String(editor||'').trim(),property=DCM_EDITOR_PIN_PROPERTIES[name];
-  if(!property)throw new Error('등록되지 않은 공용 Sync 수정자입니다.');
-  const expected=PropertiesService.getScriptProperties().getProperty(property);
-  if(!expected||expected.length<6)throw new Error(name+' 수정 PIN 미설정: 관리자가 Apps Script 속성을 설정해야 합니다.');
-  if(String(pin||'')!==String(expected))throw new Error(name+' 수정 PIN 인증에 실패했습니다.');
-  return name;
+  const props=PropertiesService.getScriptProperties();
+  if(!personalSecret_(editor,{getProperty:k=>k===key?pin:props.getProperty(k)}))
+    throw new Error('계정마다 다른 8자 이상의 개인 비밀번호를 사용하세요.');
+  props.setProperty(key,pin);
+  ui.alert(editor+' 개인 비밀번호를 저장했습니다.');
 }
 function getAuthoritativeActionManagers_(keys){
-  const allowed=new Set(keys),out=new Map(),dates=new Map();
+  const allowed=keys?new Set(keys):null,out=new Map(),dates=new Map();
   const sh=SpreadsheetApp.openById(DCM_SPREADSHEET_ID).getSheetByName(DCM_DATA_SHEET);
   if(!sh||sh.getLastRow()<2)throw new Error('담당자 검증용 DCM 원자료가 없습니다.');
   const values=sh.getRange(2,1,sh.getLastRow()-1,4).getDisplayValues();
   for(const row of values){
     const key=String(row[1]||'')+'|||'+String(row[3]||'');
-    if(!allowed.has(key))continue;
+    if(!row[0]||!row[1]||!row[3]||(allowed&&!allowed.has(key)))continue;
     const month=String(row[0]||''),manager=canonicalManager_(row[1],row[2]);
     if(!out.has(key)||month>dates.get(key)){out.set(key,manager);dates.set(key,month);}
+    else if(month===dates.get(key)&&out.get(key)!==manager)out.set(key,'');
   }
   return out;
 }
-function assertActionEditorAccess_(editor,pin,actions,masterPassword){
-  const name=String(editor||'').trim();
-  if(name==='배영훈'&&masterPassword)assertMasterPassword_(masterPassword);
-  else assertNamedEditorPin_(name,pin);
-  const keys=[...new Set((actions||[]).map(a=>String(a?.key||'')))];
-  if(!keys.length)return;
+function allowedOwner_(name,owner){
+  return !!editorProperty_(owner)&&(name===DCM_ACTION_ADMIN||name===owner);
+}
+function assertActionEditorAccess_(name,actions){
+  const keys=actions.map(a=>a&&a.key);
+  if(!keys.length||keys.some(k=>typeof k!=='string'||k.split('|||').length!==2))
+    throw new Error('거래처 식별값이 유효하지 않습니다.');
   const managers=getAuthoritativeActionManagers_(keys);
-  keys.forEach(key=>{
-    const owner=managers.get(key);
-    if(!owner||!Object.prototype.hasOwnProperty.call(DCM_EDITOR_PIN_PROPERTIES,owner))
-      throw new Error('원자료의 담당자가 확인되지 않거나 편집 허용 담당자가 아닙니다: '+key);
-    if(name!=='배영훈'&&name!==owner)
-      throw new Error('편집 권한 없음: '+name+' 담당 거래처만 수정할 수 있습니다 ('+key+').');
-  });
+  if(keys.some(key=>!allowedOwner_(name,managers.get(key))))
+    syncAuthError_('ACCESS_DENIED','담당 거래처만 수정할 수 있습니다. 새로고침 후 다시 확인해 주세요.');
+  return managers;
 }
 
 function normalizePartner_(partner) {
