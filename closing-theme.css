@@ -147,3 +147,16 @@
     body :is(.warn,.working,.sync-pending,.local-action-marker,.action-help strong,#pendingActionCount){color:var(--amber)!important}
   }
 }
+
+@media screen{
+ #ctAction .ct-board{content-visibility:auto;contain-intrinsic-block-size:auto 65vh}
+ #ctQuickNav{scrollbar-width:thin}
+ .table-scroll,.table-wrap{overscroll-behavior-x:contain}
+}
+@media screen and (max-width:760px){
+ #ctQuickNav button,#trendSeries button,.ct-action-filterbar :is(select,input,button),.srm-launch{min-height:42px}
+ #ctAction .ct-merchant small,#ctAction .ct-readonly,#ctAction .ct-partner-entry,#ctAction .ct-master-entry{font-size:13px;line-height:1.5}
+ #ctAction .ct-merchant strong{font-size:14px}
+ .ct-action-filterbar input,.ct-action-filterbar select{font-size:16px}
+ .ct-action-list-meta,.ct-action-legend{font-size:12px}
+}

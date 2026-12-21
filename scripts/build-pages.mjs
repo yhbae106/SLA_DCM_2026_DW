@@ -47,6 +47,7 @@ const start=`<!doctype html><html lang="ko"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="dcm-sync-endpoint" content="${endpoint}"><meta name="dcm-snapshot" content="${revision}">
 <title>종합도매 SLA 평가 DCM 연동 현황</title>
+<link rel="preload" href="${styles.ref}" as="style">
 <link rel="preload" href="${scripts.ref}" as="script">
 <script defer src="entry.js?v=${bootVersion}"></script>
 <style>body{margin:0;background:#101116;color:#f5f5fa;color-scheme:dark;font:15px system-ui}main{padding:12vh 8vw}b{font-size:23px}button{padding:10px 14px}</style>

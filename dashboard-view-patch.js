@@ -32,9 +32,17 @@ function renderOutlets(rows=data()){
  const outs=(CFG.outlets||[]).filter(o=>(manager==='전체'||CFG.managerByOutlet?.[o]===manager)&&(selected==='전체'||o===selected));
  const head=table?.querySelector('thead tr');
  if(head)head.innerHTML='<th>업체/권역</th><th>담당자</th><th>대웅제약</th><th>대웅바이오</th><th>한올바이오</th><th>전체</th><th>전월비(%p)</th><th>상태</th><th>X 평가처수</th><th>연동 필요처수</th><th>공급처수</th>';
+ // Group once instead of scanning every month for every outlet.
+ const current=new Map(),previous=new Map();
+ for(const r of rows){
+   const bucket=r.month===cur?current:prev&&r.month===prev?previous:null;
+   if(!bucket)continue;
+   if(!bucket.has(r.outlet))bucket.set(r.outlet,[]);
+   bucket.get(r.outlet).push(r);
+ }
  body.innerHTML=outs.map(o=>{
-   const c=L.summarize(L.filterRecords(rows,{month:cur,outlet:o}));
-   const p=prev?L.summarize(L.filterRecords(rows,{month:prev,outlet:o})):null;
+   const c=L.summarize(current.get(o)||[]);
+   const p=prev?L.summarize(previous.get(o)||[]):null;
    const delta=(c.rate!=null&&p?.rate!=null)?c.rate-p.rate:null,status=rateStatus(c.rate,delta);
    return `<tr><td><button type="button" class="ct-outlet-link" data-outlet-open="${esc(o)}" aria-controls="ctAction" title="${esc(o)} 우선 조치 필요처 보기">${esc(o)} <span aria-hidden="true">↗</span></button></td><td>${esc(CFG.managerByOutlet?.[o]||'')}</td>${L.E.map(e=>`<td>${pct(c.byEntity[e].rate)} <small>(O ${c.byEntity[e].O}/X ${c.byEntity[e].X})</small></td>`).join('')}<td><strong>${pct(c.rate)}</strong><br><small>O ${c.O}/${c.evaluated}</small></td><td class="outlet-delta ${delta==null||Math.abs(delta)<.0005?'':delta>0?'up':'down'}">${pp(delta)}</td><td><span class="outlet-status status-${status}">${status}</span></td><td>${c.X.toLocaleString()}</td><td><strong>${c.needAbsolute.toLocaleString()}</strong></td><td>${c.suppliedAbsolute.toLocaleString()}</td></tr>`;
  }).join('')||'<tr><td colspan="11" class="empty">데이터가 없습니다.</td></tr>';

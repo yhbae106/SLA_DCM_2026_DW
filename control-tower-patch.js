@@ -49,18 +49,30 @@ function installLayout(){
    const srm=$('srmWorkflow');if(srm&&action)action.insertAdjacentElement('afterend',srm);
    if(legacyKpis)main.appendChild(legacyKpis);
   const navButtons=[...document.querySelectorAll('#ctQuickNav [data-jump]')];
-  const activate=id=>navButtons.forEach(b=>{
-   const current=b.dataset.jump===id;
-   b.setAttribute('aria-current',current?'location':'false');
-   if(current&&window.innerWidth<=1000){
-    const rail=$('ctQuickNav'),left=b.offsetLeft-rail.scrollLeft;
-    if(left<0||left+b.offsetWidth>rail.clientWidth)rail.scrollLeft=b.offsetLeft-12;
+  let activeId,railFrame;
+  const activate=id=>{
+   if(activeId===id)return;
+   const initial=activeId===undefined;
+   activeId=id;
+   let current;
+   for(const button of navButtons){
+    const selected=button.dataset.jump===id;
+    button.setAttribute('aria-current',selected?'location':'false');
+    if(selected)current=button;
    }
-  });
+   // The first tab is already visible. Read geometry only after the remaining tables settle.
+   if(initial||!current||window.innerWidth>1000)return;
+   cancelAnimationFrame(railFrame);
+   railFrame=requestAnimationFrame(()=>{
+    if(activeId!==id)return;
+    const rail=$('ctQuickNav'),left=current.offsetLeft-rail.scrollLeft;
+    if(left<0||left+current.offsetWidth>rail.clientWidth)rail.scrollLeft=current.offsetLeft-12;
+   });
+  };
   navButtons.forEach(btn=>btn.onclick=()=>{const target=$(btn.dataset.jump);if(!target)return;activate(btn.dataset.jump);target.scrollIntoView({behavior:'smooth',block:'start'});target.tabIndex=-1;target.focus({preventScroll:true});});
   activate('ctFilters');
   if(window.IntersectionObserver){const observer=new IntersectionObserver(entries=>{const visible=entries.filter(e=>e.isIntersecting).sort((a,b)=>a.boundingClientRect.top-b.boundingClientRect.top);if(visible.length)activate(visible[0].target.id);},{rootMargin:'-60px 0px -65% 0px'});navButtons.forEach(b=>{const target=$(b.dataset.jump);if(target)observer.observe(target);});}
-  syncHeroSupportKpis();['kpiAbs','kpiSupply','kpiAbsSub','kpiSupplySub','ctDelta'].forEach(id=>{const node=$(id);if(node)new MutationObserver(syncHeroSupportKpis).observe(node,{childList:true,subtree:true,characterData:true});});['manager','outlet','month'].forEach(id=>$(id)?.addEventListener('change',()=>setTimeout(syncHeroSupportKpis,80)));
+  syncHeroSupportKpis();const heroObserver=new MutationObserver(syncHeroSupportKpis);['kpiAbs','kpiSupply','kpiAbsSub','kpiSupplySub','ctDelta'].forEach(id=>{const node=$(id);if(node)heroObserver.observe(node,{childList:true,subtree:true,characterData:true});});['manager','outlet','month'].forEach(id=>$(id)?.addEventListener('change',()=>setTimeout(syncHeroSupportKpis,80)));
 }
 function localActions(){try{const x=JSON.parse(localStorage.getItem(ACTION_KEY));return Array.isArray(x)?x:[];}catch(e){return [];}}
 function renderReasonPareto(rows){const box=$('ctReasonBars');if(!box)return;const reasons=window.DCM_ACTION_REASONS||{},riskKeys=new Set((rows||window.DCMActionSync?.allRisk?.()||[]).map(r=>r.key));const used={};localActions().filter(a=>riskKeys.has(a.key)).forEach(a=>{if(a.reasonCode&&reasons[a.reasonCode])used[a.reasonCode]=(used[a.reasonCode]||0)+1;});const total=Object.values(used).reduce((a,b)=>a+b,0)||1;box.innerHTML=Object.entries(used).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div class="ct-bar-row"><span>${esc(reasons[k])}</span><div class="ct-bar"><i style="width:${v/total*100}%"></i></div><b>${v}</b></div>`).join('')||'<div class="ct-note">현재 필터 범위의 Action Board에서 원인코드를 입력하면 자동 집계됩니다.</div>';}
