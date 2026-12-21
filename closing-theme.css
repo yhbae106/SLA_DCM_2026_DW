@@ -1,0 +1,149 @@
+/* Sales Forecast palette for DCM. Leave the existing print and role rules in control. */
+@media screen {
+  :root,body:has(#partnerSide){
+    color-scheme:dark;
+    --canvas:#101116; --surface:#191a22; --inset:#13141b; --raised:#252631;
+    --ink:#f5f5fa; --label:#c6c7d5; --muted:#a7a9be; --stroke:#30313d;
+    --accent:#b2b6ff; --tint:#30314c; --deep:#414675; --primary:#5261d7;
+    --mint:#69e3c2; --rose:#ff919f; --amber:#f4c686; --blue:#97baff;
+  }
+  html,body{background:var(--canvas);color:var(--ink)}
+  body{font-family:Inter,Pretendard,"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif}
+  html :focus-visible{outline-color:var(--accent)!important}
+  body :is(.rail,#partnerSide){background:#13141a;border-color:var(--stroke);color:var(--ink)}
+  body .dcm-brand .dcm-mark{background:#727ff4;align-items:center;gap:3px;padding:0}
+  body .dcm-mark i{transform:none;height:10px}
+  body .dcm-mark i+i{height:19px}
+  body .dcm-mark i:last-child{height:14px}
+  body :is(.nav-group,.dcm-brand small){color:var(--muted)}
+  body :is(.rail,#partnerSide) nav button{color:var(--label);letter-spacing:-.02em}
+  body :is(.rail,#partnerSide) nav button:hover{background:var(--raised);color:var(--ink)}
+  body :is(.rail,#partnerSide) nav button[aria-current=location]{background:var(--tint);color:#c5c8ff;box-shadow:inset 3px 0 #939aff}
+  @media(max-width:1000px){
+    body :is(.rail,#partnerSide) nav button[aria-current=location]{background:none;border-radius:0;box-shadow:inset 0 -3px #939aff}
+  }
+  .wrap .title h1{letter-spacing:-.04em;font-weight:720}
+  .wrap .title>span{color:#c3c6ff}
+  .wrap .section-head h2,.wrap .trend-head h2,.srm-head h2{font-weight:700;letter-spacing:-.025em}
+  body .wrap :is(.panel,.card):not(.ct-hero),body #trend,body .metrics,body .workbar,body #srmWorkflow,body #appInstallHelp,.ct-modal .ct-modal-box{
+    background:var(--surface);border-color:var(--stroke);color:var(--ink);box-shadow:none
+  }
+  body .wrap .workbar{background:#181920;border-color:var(--stroke);box-shadow:0 6px 12px #08091033}
+  body .wrap .summary .headline{background:linear-gradient(115deg,#282943,#202132);border:1px solid #45476a;color:var(--ink)}
+  .summary .headline .s,.summary .headline .l{color:#d1d2e6}
+  .summary .headline [data-kpi=rate] .v{color:var(--mint);font-weight:720;letter-spacing:-.04em}
+  .summary .headline [data-kpi=delta]{background:#13141b66;border:1px solid #494b65}
+  .summary .goal{color:#e0e1f3;border-color:#494a66}
+  .summary .goal div{background:#555670;height:7px}
+  .summary .goal div::after{height:13px;bottom:-3px;background:var(--amber)}
+  .summary .goal i{background:var(--mint)}
+  #trend #trendSeries{background:#101117;border:1px solid #383946}
+  #trend #trendSeries button:hover{background:var(--raised);color:var(--ink)}
+  #trend #trendSeries button[aria-pressed=true]{background:#3f4270;color:#fff;box-shadow:none}
+  #trendPlot .plot-grid{background:linear-gradient(#333540 1px,transparent 1px) 0 0/100% 50%;border-color:#343541;color:var(--mint)}
+  #trendPlot .goal-line{border-color:#e5b76f}
+  #trendPlot .goal-line span{color:var(--amber)}
+  #trendPlot button b{color:var(--label);background:var(--surface);font-weight:600;font-variant-numeric:tabular-nums}
+  #trendPlot button i{background:var(--surface);border-color:var(--mint)}
+  #trendPlot button:is(:hover,[aria-pressed=true]) :is(b,span){color:var(--mint);font-weight:750}
+  #trendPlot button:is(:hover,[aria-pressed=true]) i{background:var(--mint);box-shadow:0 0 0 5px #69e3c228}
+  #trendPlot button[aria-pressed=true]::before{content:"";position:absolute;left:50%;inset-block:0;border-left:1px dashed #69e3c275}
+  .summary .headline [data-kpi=rate]{background:transparent}
+  .summary .headline [data-kpi=delta] .v{color:var(--ink)}
+  .summary .metrics .l{color:var(--label);font-weight:550}
+  .summary .metrics .v{font-weight:700}
+  .summary .metrics [data-kpi=need] .v{color:var(--accent)}
+  .summary .metrics :is([data-kpi=unlinked],[data-kpi=worsened]) .v{color:var(--rose)}
+  .summary .metrics [data-kpi=improved] .v{color:var(--mint)}
+  .summary .metrics article:is(:hover,[aria-pressed=true]){background:#2b2d47}
+  .summary .metrics article[aria-pressed=true]{box-shadow:inset 0 0 0 1px #585b90}
+  #entityCards>*{--series:var(--blue);background:var(--inset);border-color:#373846;box-shadow:none}
+  #entityCards>*:nth-child(2){--series:var(--mint)}
+  #entityCards>*:nth-child(3){--series:#b59af9}
+  #entityCards .entity{border-top-color:var(--series)}
+  #entityCards :is(h3,.entity-name){color:var(--label);font-weight:630}
+  #entityCards :is(.rate,.entity-rate){color:var(--ink);font-weight:720}
+  #entityCards .meter{background:#323443}
+  #entityCards :is(.meter,.entity-trend-col) i{background:var(--series)}
+  #entityCards :is(.mini,.entity-trend-col span,.entity-trend-col b,small){color:var(--muted)}
+  #entityCards .entity-trend-col:last-child :is(span,b){color:var(--series)}
+  #entityCards .entity-trend-col:not(:last-child) i{opacity:.54}
+  #changes .changes>*,.wrap .change-card,.wrap .ct-card,.wrap .ct-target>div,.wrap .ct-age{
+    background:var(--inset);border-color:var(--stroke);color:var(--label);box-shadow:none
+  }
+  #changes .changes>div span{color:var(--muted)}
+  #ctChanges .change-card.new .change-value{color:var(--mint)}
+  #ctChanges .change-card.stop .change-value{color:var(--rose)}
+  #ctAging .ct-target>div{background:var(--raised);color:var(--label);border-color:var(--stroke);font-size:12px}
+  #ctAging .ct-target #ctTargetNow{color:var(--mint)}
+  #ctAging .ct-target #ctTargetNeed{color:var(--amber)}
+  #changes .change-link:hover{background:var(--tint)}
+  #changes .changes b,.wrap .ct-target b,.wrap .change-value{color:var(--ink)}
+  #changes .change-link :is(b,span),.wrap .change-label{color:var(--accent)}
+  #ctAging .ct-strip .ct-age{color:var(--label);background:#242532;border-color:#3a3c4f}
+  #ctAging .ct-strip .ct-age strong{color:var(--accent)}
+  #ctAging .ct-strip .ct-age:nth-child(n+2) strong{color:var(--amber)}
+  #ctAging .ct-strip .ct-age:nth-child(n+4) strong{color:var(--rose)}
+
+  /* Keep chart labels legible as more trading months are published. */
+  @media(max-width:600px){
+    #trendPlot:has(button:nth-of-type(7)){overflow-x:auto;scrollbar-width:thin}
+    #trendPlot:has(button:nth-of-type(7)) .plot-grid{min-width:max-content}
+    #trendPlot:has(button:nth-of-type(7)) button{min-width:48px}
+    .summary .metrics article{gap:3px;min-width:0;flex-wrap:wrap}
+    .summary .headline-value{gap:5px}
+    .summary .headline [data-kpi=delta]{flex:none}
+    .summary .headline .s{font-size:11.5px}
+    .wrap .workbar .workbar-links button{min-height:39px}
+  }
+  /* Forms, sticky tables, staff and partner actions, and SRM share status colours. */
+  .srm-launch{border:1px solid #474965;border-radius:7px;padding:5px 10px;margin-top:5px;font-family:inherit;font-size:12px;font-weight:600;line-height:1.4;cursor:pointer}
+  @layer dcm-screen {
+    body :is(.btn,.ct-btn,.app-install-control,.srm-launch,.srm-workflow button,.workbar button,.master-sync button,.partner-pagination button,#reveal){
+      color:#dfe0f3!important;background:var(--raised)!important;border-color:#41424f!important;box-shadow:none!important
+    }
+    body :is(.btn,.ct-btn,.app-install-control,.srm-launch,.srm-workflow button,.workbar button,.master-sync button,.partner-pagination button,#reveal):enabled:hover{
+      color:#fff!important;background:#36384b!important;border-color:#676b97!important
+    }
+    body :is(.primary,.ct-sync-primary,#showMaster[aria-expanded=false],#masterLoginBtn,#workSave:not(:disabled),#saveToMasterBtn:not(:disabled),.srm-primary,#loginBtn){
+      background:var(--primary)!important;border-color:#7680e7!important;color:white!important
+    }
+    body :is(.primary,.ct-sync-primary,#masterLoginBtn,#loginBtn):enabled:hover{filter:brightness(1.13)}
+    body :is(input:not([type=checkbox],[type=radio],[type=hidden]),textarea,select,.auto-value){
+      color:var(--ink)!important;background:var(--inset)!important;border-color:#47495d!important;box-shadow:none!important
+    }
+    body :is(input,textarea)::placeholder{color:#999db3!important;opacity:1}
+    body :is(input,textarea,select):focus-visible{border-color:var(--accent)!important}
+    body :is(.filters label,.field label,.action-toolbar label,.ct-action-filterbar label,.srm-workflow label,.srm-head h3,.ct-card h3,.workbar-scope strong,.ct-sync-title,.login-panel label){color:var(--label)!important}
+    body :is(.partner-master,.side-note,.ct-note,.ct-ai,.ct-report,.ct-report li,.section-head p,.ct-board-note,.board-title-note,.ct-sync-meta,.ct-sync-status.idle,.change-card small,.privacy,.ct-action-list-meta,.action-list-meta,.ct-action-legend,.status-legend,.srm-help,.srm-head p,.srm-message,.srm-empty,.srm-list-footer,.upload-note,.footer,.action-help,.action-trend,.business-number,.ct-merchant small,.ct-action-more,.partner-pagination,.scope,.srm-search,.upload-msg){color:var(--muted)!important}
+    body :is(.ct-report b,.ct-report strong,.ct-ai strong,.ct-merchant strong,.name-col strong,.ct-readonly,.readonly-action,.ct-modal h2,.ct-modal strong,.srm-workflow h2,.srm-workflow h3,.srm-event strong){color:var(--ink)!important}
+    body :is(.ct-action-filterbar,.action-toolbar,.ct-sync-bar,.side-note,.ct-action-scope,.srm-metrics>div,.srm-event,#srmEditor,.privacy:not(#dataSourceStatus),.ct-report,.ct-ai){
+      background:var(--inset)!important;border-color:var(--stroke)!important;color:var(--label)!important
+    }
+    body :is(.ct-action-scope a,.ct-action-scope strong,.ct-action-list-meta strong,.action-list-meta strong,.action-scope-row,.action-scope-row strong,.srm-metrics b,.srm-link,.ct-outlet-link,.ct-readonly a,.ct-action-scope button,.srm-head a,.srm-workflow a){color:var(--accent)!important}
+    body :is(.srm-metrics>div:is(:hover,.srm-active),.workbar button.active,.workbar button[aria-current=location],.count-chip,.master-readonly,.badge,.ct-action-scope button){
+      color:#d2d4ff!important;background:var(--tint)!important;border-color:#53567c!important
+    }
+    body :is(.table-scroll,.table-wrap,.ct-board,.srm-table,.srm-history){background:var(--inset)!important;border-color:var(--stroke)!important;scrollbar-color:#535564 var(--inset)}
+    body table{background:var(--inset)!important;color:var(--label)!important}
+    body table th{color:#d7d8e7!important;background:#272833!important;border-color:#3b3d49!important;font-weight:650!important}
+    body table tbody tr{--row:#181920;background:var(--row)!important;border-color:#373845!important}
+    body table tbody tr:nth-child(even){--row:#1c1d26}
+    body table tbody tr:is(:hover,:focus-within){--row:#272939}
+    body table tbody td{background:var(--row)!important;color:#e1e2ec!important;border-color:var(--stroke)!important}
+    body table td::before,body table td small{color:var(--muted)!important}
+    body :is(.ct-master-entry,.dual-master){background:#26283d!important;border-color:#404462!important;color:#e3e4f1!important}
+    body :is(.ct-partner-entry,.dual-partner){background:#173332!important;border-color:#28514d!important;color:#d9eeeb!important}
+    body :is(.ct-master-entry,.dual-master) :is(b,label){color:#bfc3ff!important}
+    body :is(.ct-partner-entry,.dual-partner) :is(b,label){color:var(--mint)!important}
+    body :is(.status-pill,.ct-status-badge,.outlet-status,.badge,.ct-sync-status,.ct-readonly,.readonly-action){text-shadow:none!important}
+    body :is(.status-o,.ct-status-badge.o,.status-양호,.badge.ok,.badge.o,.o:not(td),.ct-sync-status.ok,.sync-ok,.up,.positive,.master-state[data-state=ok]){color:var(--mint)!important}
+    body :is(.status-x,.ct-status-badge.x,.badge.x,.x:not(td),.danger,.down,.negative,.bad,.error,.srm-error,.sync-error,.master-state[data-state=error],#loginError){color:var(--rose)!important}
+    body :is(.status-o,.ct-status-badge.o,.status-양호,.badge.ok,.badge.o,span.o){background:#193b35!important;border-color:#2c5a4e!important}
+    body :is(.status-x,.ct-status-badge.x,.badge.x,.badge.bad,span.x,.status-위험){background:#46242e!important;border-color:#663440!important;color:var(--rose)!important}
+    body :is(.status-na,.ct-status-badge.na,.badge.na,span.na,.outlet-status.none,.readonly-action){background:#2c2d39!important;border-color:#454654!important;color:var(--label)!important}
+    body :is(.status-우수){background:#25344e!important;color:var(--blue)!important;border-color:#394e6d!important}
+    body :is(.status-주의,.badge.warn,.pending-indicator,.pending,.monthly-action-marker){background:#41301f!important;color:var(--amber)!important;border-color:#694c33!important}
+    body :is(.warn,.working,.sync-pending,.local-action-marker,.action-help strong,#pendingActionCount){color:var(--amber)!important}
+  }
+}

@@ -7,8 +7,8 @@
   "start_url": "/SLA_DCM_2026_DW/",
   "scope": "/SLA_DCM_2026_DW/",
   "display": "standalone",
-  "background_color": "#f4f7fb",
-  "theme_color": "#123d70",
+  "background_color": "#101116",
+  "theme_color": "#101116",
   "icons": [
     {
       "src": "app-icon-192.png",

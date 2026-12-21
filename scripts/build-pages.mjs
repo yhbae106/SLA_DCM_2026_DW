@@ -49,7 +49,7 @@ const start=`<!doctype html><html lang="ko"><head>
 <title>종합도매 SLA 평가 DCM 연동 현황</title>
 <link rel="preload" href="${scripts.ref}" as="script">
 <script defer src="entry.js?v=${bootVersion}"></script>
-<style>body{margin:0;background:#f4f6fa;color:#254368;font:15px system-ui}main{padding:12vh 8vw}b{font-size:23px}button{padding:10px 14px}</style>
+<style>body{margin:0;background:#101116;color:#f5f5fa;color-scheme:dark;font:15px system-ui}main{padding:12vh 8vw}b{font-size:23px}button{padding:10px 14px}</style>
 </head><body>
 <main><b>DCM 연동 현황</b><p id="startup" role="status">월별 거래처 자료를 불러오는 중입니다.</p><button type="button" id="retry" hidden onclick="location.reload()">다시 불러오기</button></main>
 <script id="shell" type="application/json">${template.replaceAll('<','\\u003c')}</script></body></html>`;
